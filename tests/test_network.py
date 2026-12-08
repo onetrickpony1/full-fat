@@ -51,7 +51,11 @@ def _github(path):
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.load(r)
+    except urllib.error.HTTPError:
+        raise  # GitHub answered with an error: never a skip
     except (urllib.error.URLError, OSError) as e:
+        if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
+            raise
         pytest.skip(f"GitHub's API can't be reached: {type(e).__name__}")
 
 
@@ -63,6 +67,7 @@ def test_newest_jasp_release_prompts_parse():
     assert p.system.startswith("You are JASP AI"), f"JASP {tag}: the system prompt no longer parses"
     assert p.annotate and p.annotate.startswith("Annotate only"), f"JASP {tag}: the annotate prompt changed"
     assert {"alfred", "socrates", "evelyn"} <= set(p.personas), f"JASP {tag}: the personas changed"
+    assert not p.notes, f"JASP {tag}: some prompts came from the development branch: {p.notes}"
     assert p.ref == f"v{version}", f"JASP {tag}: no prompts under that tag (got {p.ref}); check how tags are named"
 
 
@@ -74,3 +79,6 @@ def test_newest_jasp_release_prompts_parse():
 def test_jasp_mcp_pull_request_still_open(number, what):
     pr = _github(f"repos/jasp-stats/jasp-mcp/pulls/{number}")
     assert not pr.get("merged_at"), f"jasp-mcp pull request #{number} was merged on {pr['merged_at']}: {what}."
+    assert pr.get("state") == "open", (
+        f"jasp-mcp pull request #{number} was closed without being merged: decide what to do about the pin "
+        "(see AGENTS.md, jasp-mcp section).")

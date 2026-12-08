@@ -178,8 +178,10 @@ What CI proves, and only this:
 - `upstream.yml` (weekly, Mondays 06:00 UTC, and by hand): `pytest -m network` on Ubuntu only. It checks that
   the pinned connector archive still downloads, that the prompts parse for the newest jasp-desktop release, and
   that jasp-mcp pull requests #1 and #2 are still open. A red run means upstream moved: when #2 is merged, move
-  the pin; when #1 is merged, drop `mcp<2` (see the jasp-mcp section). The network tests skip when GitHub can't
-  be reached.
+  the pin; when #1 is merged, drop `mcp<2` (see the jasp-mcp section); a pull request closed unmerged is red
+  too. The network tests skip only on a local network failure (not an HTTP error); with `CI` or
+  `GITHUB_ACTIONS` set, any failure is red. GitHub switches scheduled workflows off after 60 days without
+  repository activity, so a quiet weekly check does not by itself mean all is fine.
 - Flatpak JASP can report an older version than it is (its appdata file lags), so the version is never treated as
   certain; `--jasp-version` overrides it. It is saved as `jasp_version_set`, reused by setup and cleared by
   `--jasp-version auto`. The version found is never saved. A 0.1.0 `jasp_version` counts for `doctor` and `launch`
