@@ -118,6 +118,8 @@ def test_untrust_never_moves_the_users_keys(tmp_path, monkeypatch):
 
 def test_launch_flags_only_when_no_settings_choose(tmp_path, monkeypatch):
     import json
+    for v in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "CLAUDE_CODE_EFFORT_LEVEL"):
+        monkeypatch.delenv(v, raising=False)
     folder = tmp_path / "Full Fat"
     (folder / ".claude").mkdir(parents=True)
     (folder / ".claude" / "settings.json").write_text(json.dumps({"permissions": {}}))
@@ -135,6 +137,64 @@ def test_launch_flags_only_when_no_settings_choose(tmp_path, monkeypatch):
     (tmp_path / "codex-user").mkdir()
     (tmp_path / "codex-user" / "config.toml").write_text('model = "gpt-5"\nmodel_reasoning_effort = "low"\n')
     assert apps.launch_command(apps.CODEX, "codex", "Hi", folder) == ["codex", "Hi"]
+
+
+@pytest.fixture
+def no_model_env(monkeypatch, tmp_path):
+    for v in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "CLAUDE_CODE_EFFORT_LEVEL"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-user"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-user"))
+    (tmp_path / "claude-user").mkdir()
+    (tmp_path / "codex-user").mkdir()
+    return tmp_path
+
+
+def test_launch_keeps_a_model_chosen_in_claudes_environment(no_model_env, monkeypatch):
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+    assert apps.launch_command(apps.CLAUDE, "claude", "Hi", folder) == ["claude", "--effort", "high", "Hi"]
+    monkeypatch.delenv("ANTHROPIC_MODEL")
+    monkeypatch.setenv("ANTHROPIC_DEFAULT_MODEL", "sonnet")
+    assert apps.launch_command(apps.CLAUDE, "claude", "Hi", folder) == ["claude", "--effort", "high", "Hi"]
+    monkeypatch.setenv("ANTHROPIC_DEFAULT_MODEL", "default")  # Claude Code ignores this value
+    assert apps.launch_command(apps.CLAUDE, "claude", "Hi", folder) == [
+        "claude", "--model", "opus", "--effort", "high", "Hi"]
+    monkeypatch.delenv("ANTHROPIC_DEFAULT_MODEL")
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+    assert apps.launch_command(apps.CLAUDE, "claude", "Hi", folder) == ["claude", "--model", "opus", "Hi"]
+
+
+def test_launch_reads_settings_files_with_a_byte_order_mark(no_model_env):
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    (no_model_env / "claude-user" / "settings.json").write_bytes(b'\xef\xbb\xbf{"model": "sonnet"}')
+    assert apps.launch_command(apps.CLAUDE, "claude", "Hi", folder) == ["claude", "--effort", "high", "Hi"]
+    (no_model_env / "codex-user" / "config.toml").write_bytes(b'\xef\xbb\xbfmodel = "gpt-5"\n')
+    assert apps.launch_command(apps.CODEX, "codex", "Hi", folder) == [
+        "codex", "-c", 'model_reasoning_effort="high"', "Hi"]
+
+
+def test_launch_keeps_an_effort_saved_per_model(no_model_env):
+    import json
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    (no_model_env / "claude-user" / "settings.json").write_text(json.dumps(
+        {"modelSettings": {"claude-opus-5-5": {"effortLevel": "medium"}}}))  # what /effort saves
+    assert apps.launch_command(apps.CLAUDE, "claude", "Hi", folder) == ["claude", "--model", "opus", "Hi"]
+
+
+def test_launch_keeps_the_active_codex_profiles_choice(no_model_env):
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    cfg = no_model_env / "codex-user" / "config.toml"
+    cfg.write_text('profile = "work"\n\n[profiles.work]\nmodel = "gpt-5-codex"\nmodel_reasoning_effort = "low"\n'
+                   '\n[profiles.other]\nmodel = "x"\n')
+    assert apps.launch_command(apps.CODEX, "codex", "Hi", folder) == ["codex", "Hi"]
+    cfg.write_text('profile = "other"\n\n[profiles.work]\nmodel = "gpt-5-codex"\n')  # not the active one
+    assert apps.launch_command(apps.CODEX, "codex", "Hi", folder) == [
+        "codex", "-m", "gpt-6.2-astra", "-c", 'model_reasoning_effort="high"', "Hi"]
 
 
 def test_connector_failures_are_explained():

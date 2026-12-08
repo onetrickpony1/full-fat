@@ -28,6 +28,10 @@
 - **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
   other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
   the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **The chat keeps the model and effort you chose.** The Full Fat icon started Claude Code on Opus at high effort
+  although you had chosen a model with `ANTHROPIC_MODEL` or `ANTHROPIC_DEFAULT_MODEL`, an effort with `/effort`
+  or `CLAUDE_CODE_EFFORT_LEVEL`, or a model in a settings file that starts with a byte order mark. Codex got its
+  model the same way although an older Codex's active profile chose one. Full Fat now leaves those choices alone.
 - **The JASP tools start when uv was installed to its own folder.** If uv's installer put uv in the folder named by
   `UV_INSTALL_DIR`, `CARGO_DIST_FORCE_INSTALL_DIR`, `UV_UNMANAGED_INSTALL`, `XDG_BIN_HOME` or next to
   `XDG_DATA_HOME`, and that folder was not on PATH yet, setup wrote a bare `uvx` and the chat's JASP tools failed

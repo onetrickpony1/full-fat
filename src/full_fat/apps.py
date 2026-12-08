@@ -353,36 +353,63 @@ def claude_settings_files(folder: Path) -> list[Path]:
 
 
 def _json_keys(paths: list[Path]) -> set[str]:
+    """The top-level keys of Claude Code's settings files. An effort saved per model (`modelSettings`, where
+    /effort saves it) counts as `effortLevel`. A leading byte order mark is skipped."""
     keys: set[str] = set()
     for p in paths:
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
+            data = json.loads(p.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
         if isinstance(data, dict):
             keys |= set(data)
+            per_model = data.get("modelSettings")
+            if isinstance(per_model, dict) and any(isinstance(v, dict) and "effortLevel" in v
+                                                   for v in per_model.values()):
+                keys.add("effortLevel")
     return keys
 
 
-def _toml_keys(paths: list[Path]) -> set[str]:
+def _toml_keys(paths: list[Path], user: Path | None = None) -> set[str]:
+    """The top-level keys of Codex's settings files, a leading byte order mark skipped. In the user's file
+    (user), the keys of the profile its `profile` key selects count too: Codex before 0.134 reads them."""
     keys: set[str] = set()
     for p in paths:
         try:
-            keys |= set(tomllib.loads(p.read_text(encoding="utf-8")))
+            data = tomllib.loads(p.read_text(encoding="utf-8-sig"))
         except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
             continue
+        keys |= set(data)
+        profiles = data.get("profiles")
+        if p == user and isinstance(data.get("profile"), str) and isinstance(profiles, dict):
+            active = profiles.get(data["profile"])
+            if isinstance(active, dict):
+                keys |= set(active)
     return keys
+
+
+# Values of ANTHROPIC_DEFAULT_MODEL that Claude Code ignores (code.claude.com/docs/en/model-config)
+IGNORED_DEFAULT_MODELS = ("default", "inherit", "opusplan", "haiku")
 
 
 def launch_command(app: App, exe: str, intro: str, folder: Path | None = None,
                    remote_name: str | None = None) -> list[str]:
-    """The chat app's command. It starts on the top model at high effort, unless a settings file already
-    chooses the model or effort (for example after /model or /effort saved a default): then that one wins.
+    """The chat app's command. It starts on the top model at high effort, unless the user already chose the
+    model or effort another way (for example after /model or /effort saved a default): then that one wins.
+    Claude Code (code.claude.com/docs/en/model-config and settings-reference, checked 2026-12-08): --model wins
+    over ANTHROPIC_MODEL, both over a settings file's `model`, all of them over ANTHROPIC_DEFAULT_MODEL.
+    CLAUDE_CODE_EFFORT_LEVEL wins over --effort, which wins over `effortLevel` and `modelSettings`. Codex
+    (learn.chatgpt.com/docs/config-file/config-basic): command-line options win over every settings file.
     remote_name (Claude Code only): also open the chat on claude.ai/code under that name (Remote Control)."""
     folder = Path(folder) if folder else Path.cwd()
     cmd = [exe]
     if app.key == "claude":
         have = _json_keys(claude_settings_files(folder))
+        default = os.environ.get("ANTHROPIC_DEFAULT_MODEL", "").strip()
+        if os.environ.get("ANTHROPIC_MODEL") or (default and default.lower() not in IGNORED_DEFAULT_MODELS):
+            have.add("model")
+        if os.environ.get("CLAUDE_CODE_EFFORT_LEVEL"):
+            have.add("effortLevel")
         if "model" not in have:
             cmd += ["--model", workspace.CLAUDE_MODEL]
         if "effortLevel" not in have:
@@ -390,7 +417,8 @@ def launch_command(app: App, exe: str, intro: str, folder: Path | None = None,
         if remote_name:
             cmd += ["--remote-control", remote_name]
     else:
-        have = _toml_keys([codex_home() / "config.toml", folder / ".codex" / "config.toml"])
+        user = codex_home() / "config.toml"
+        have = _toml_keys([user, folder / ".codex" / "config.toml"], user)
         if "model" not in have:
             cmd += ["-m", workspace.CODEX_MODEL]
         if "model_reasoning_effort" not in have:

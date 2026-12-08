@@ -200,7 +200,10 @@ What CI proves, and only this:
   JASP's plot folders, ask for every other JASP tool, deny Bash/PowerShell/Edit/Write/NotebookEdit. **No model or
   effortLevel**: project settings override what `/model` saves to the user's settings. `apps.launch_command`
   passes `--model opus --effort high` (Codex: `-m gpt-6.2-astra -c model_reasoning_effort="high"`) only when no
-  user or folder settings file sets them. Values an earlier Full Fat wrote are removed on rerun.
+  user or folder settings file sets them (a leading BOM is skipped; Claude's `modelSettings` effort counts, and
+  so does the user's legacy Codex `profile` selector, which Codex before 0.134 reads) and, for Claude, no
+  `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_MODEL` or `CLAUDE_CODE_EFFORT_LEVEL` does. The order of precedence is
+  in its docstring, with the pages it was checked against. Values an earlier Full Fat wrote are removed on rerun.
 - Tools that ask in every mode: `workspace.ASKING_TOOLS` (`write_report`, `analysis_createAnnotation`,
   `analysis_composeResults`, `data_load`). They put text into JASP's results page or replace JASP's data
   (`data_load` opens any file path, `Desktop/mainwindow.cpp` 1460). `JASP_ASSISTANT_TOOLS` is every method in JASP's
