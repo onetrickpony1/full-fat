@@ -296,8 +296,11 @@ def untrust_codex_folder(folder: str) -> str:
     rest = [ln.strip() for ln in after.splitlines() if ln.strip() and not ln.strip().startswith("#")]
     if rest and not rest[0].startswith("["):
         return "left"
-    if before.strip() and before.endswith(nl) and not before.endswith(nl + nl):
-        new = before[:-len(nl)] + after  # the file had no final line break before Full Fat added the block
+    if (before.strip() and before.endswith(nl) and not before.endswith(nl + nl)
+            and (not after or after.startswith(nl))):
+        # the file had no final line break before Full Fat added the block. Not when a table follows straight
+        # after: the user changed the lines around the block, and taking the line break would glue two lines
+        new = before[:-len(nl)] + after
     else:
         new = before.rstrip("\r\n") + (nl if before.strip() else "") + after
     try:

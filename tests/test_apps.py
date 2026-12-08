@@ -447,6 +447,19 @@ def test_trust_untrust_round_trip_exact(tmp_path, monkeypatch, text):
         assert got == text
 
 
+@pytest.mark.parametrize("nl", ["\n", "\r\n"])
+def test_untrust_after_the_blank_line_went_and_a_table_follows(tmp_path, monkeypatch, nl):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    cfg = tmp_path / "config.toml"
+    cfg.write_bytes(f"a = 1{nl}".encode())
+    folder = tmp_path / "Full Fat"
+    assert apps.trust_codex_folder(folder) == "added"
+    text = cfg.read_bytes().decode().replace(nl + nl, nl) + f"[tui]{nl}b = 2{nl}"
+    cfg.write_bytes(text.encode())
+    assert apps.untrust_codex_folder(str(folder)) == "removed"
+    assert cfg.read_bytes().decode() == f"a = 1{nl}[tui]{nl}b = 2{nl}"
+
+
 @pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), reason="needs a normal user")
 def test_trust_read_only_folder_is_skipped(tmp_path, monkeypatch):
     home = tmp_path / "codex"

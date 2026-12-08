@@ -28,6 +28,9 @@
 - **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
   other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
   the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **Uninstall removes Codex's trust entry also when a section follows it straight after.** If the blank line
+  before Full Fat's trust entry in Codex's settings file was gone and another section followed the entry, uninstall
+  left the entry in place. It now removes it and keeps the lines around it apart.
 - **`--open-in` does what its help says.** `full-fat setup --app claude --open-in terminal` left ChatGPT chats in
   the ChatGPT app, and `--open-in app` was accepted on a computer without the ChatGPT app, so setup skipped Codex
   and only the Full Fat icon found out. `terminal` now moves both, and `app` without the app says so and sets up
