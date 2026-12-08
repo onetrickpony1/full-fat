@@ -83,9 +83,11 @@ Start a chat now? [Y/n]
   loading a data file ask first. `--careful` makes it ask before every change to JASP.
 - **`full-fat doctor`** checks everything and says how to fix each problem. `full-fat uninstall` removes the
   icon and the files Full Fat made in each chat folder (it asks about each one), and puts JASP's setting back.
-  In `.mcp.json` and `.claude/settings.json` it takes out only Full Fat's entries, so your own servers, hooks and rules stay.
-- **Safe to run again.** It updates the chat folder without deleting anything you put there, keeps a copy of any
-  file of yours it would change, and never writes through a link. It won't make your home folder a chat folder,
+  In `.mcp.json` and `.claude/settings.json` it takes out only Full Fat's entries, so your own servers, hooks
+  and rules stay.
+- **Safe to run again.** It updates the chat folder without deleting anything you put there, adds its entries to
+  your `.mcp.json` and `.claude/settings.json` instead of replacing them, keeps a copy of any other file of yours
+  it would replace, and never writes through a link. It won't make your home folder a chat folder,
   and asks before it uses a folder that already has other files in it.
 
 ## Install
@@ -239,17 +241,19 @@ window it ran in.
 - **What changes in JASP.** Only one setting: `rpcServerEnabled`, the "Enable MCP server" box under
   Preferences > AI > MCP. Full Fat switches JASP's AI link on only while a Full Fat chat has JASP open,
   because while it is on, other programs on the computer can reach JASP. JASP reads the setting once, when
-  it starts, so Full Fat switches it on, opens JASP, and switches it off again as soon as JASP answers. It also
-  switches it off when you press Ctrl+C or close the Terminal window while it waits for JASP (on Windows,
-  closing the window has not been tried on a real PC, and logging out or shutting down then is not covered). That
-  JASP stays connected until you close it, and JASP opened in the usual way has no connection. If you had
+  it starts, so Full Fat switches it on, opens JASP, and switches it off again as soon as JASP answers. That
+  JASP stays connected until you close it, and JASP opened in the usual way has no connection. Full Fat also
+  switches the setting off when you press Ctrl+C or close the Terminal window while it waits for JASP (on
+  Windows, closing the window has not been tried on a real PC, and logging out or shutting down then is not
+  covered). If you had
   ticked the box yourself before Full Fat, it stays on. A backup of JASP's settings is kept in Full Fat's
   own folder, and `full-fat uninstall` puts the old value back.
 - **The chat folder.** Setup uses `~/Full Fat`, or the folder you give with `--dir` (remembered). It refuses your
   home folder, the folders above it and the folders that hold Claude Code's or Codex's own settings, because the
   chat folder's settings would then apply to all your work. A folder that already has other files in it is
   used only after you say yes (with `--yes`, setup stops instead). Setup never writes through a link: a linked
-  file or folder in its way is kept under a `.old-<date>` name, as is a file of yours it would change.
+  file or folder in its way is kept under a `.old-<date>` name, as is a file of yours it would replace. In
+  `.mcp.json` and `.claude/settings.json` it only adds its own entries.
 - **Which tools ask.** Without asking: creating and running analyses, and reading data, analyses and results.
   Always asking: writing a report (`write_report`), writing an annotation (`analysis_createAnnotation`),
   recombining results (`analysis_composeResults`) and loading a data file (`data_load`). With `--careful`,
