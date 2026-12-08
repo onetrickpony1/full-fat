@@ -963,3 +963,51 @@ def test_open_in_app_without_the_app_uses_the_terminal(env, monkeypatch, capsys)
     assert "could not find the ChatGPT app" in out and "ChatGPT chats open in the ChatGPT app" not in out
     assert "Codex is installed" in out
     assert state.load()["chatgpt_in"] == "terminal"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a POSIX shell stand-in")
+def test_a_file_only_codex_reads_is_no_mistake(env, monkeypatch, capsys):
+    # TOML 1.1 (a trailing comma in an inline table): Python's reader refuses it, a newer Codex may not
+    tmp_path, conf = env
+    cfg = tmp_path / "codex-home" / "config.toml"
+    cfg.parent.mkdir()
+    cfg.write_text("a = {b = 1,}\n")
+    fake = tmp_path / "bin" / "codex"
+    fake.write_text("#!/bin/sh\nexit 0\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("FULL_FAT_CODEX", str(fake))
+    assert cli.main(app_setup_args(tmp_path, conf)) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "mistake" not in out and "When Codex asks whether you trust this folder, choose yes" in out
+    monkeypatch.setattr(jasp, "ping", lambda h, p, timeout=3: False)
+    pretend_uv_is_installed(monkeypatch)
+    assert cli.main(["doctor"]) == 0
+    assert "mistake" not in capsys.readouterr().out
+
+
+def test_the_app_route_only_hints_at_a_codex_settings_mistake(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    cfg = tmp_path / "codex-home" / "config.toml"
+    cfg.parent.mkdir()
+    cfg.write_text("a = {b = 1,}\n")
+    monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
+    assert cli.main(app_setup_args(tmp_path, conf)) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Full Fat could not read Codex's own settings file" in out and "line 1" in out
+    assert "Problem" not in out and no_config_word(out)
+    monkeypatch.setattr(jasp, "ping", lambda h, p, timeout=3: False)
+    pretend_uv_is_installed(monkeypatch)
+    assert cli.main(["doctor"]) == 0
+    assert "Full Fat could not read Codex's own settings file" in capsys.readouterr().out
+
+
+def test_no_trust_still_says_codex_distrusts_the_folder(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    folder = (tmp_path / "ws").absolute()
+    cfg = tmp_path / "codex-home" / "config.toml"
+    cfg.parent.mkdir()
+    cfg.write_text(f"[projects.{apps._toml_key(str(folder))}]\ntrust_level = \"untrusted\"\n")
+    monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
+    assert cli.main(app_setup_args(tmp_path, conf) + ["--no-trust"]) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Codex was told not to trust the chat folder" in out and "Almost done" in out

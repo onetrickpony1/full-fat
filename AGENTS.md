@@ -50,9 +50,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   the new text parses too. Any other shape, a trust level that is not "trusted" or "untrusted", or a file that
   can't be written is left untouched (`skipped`, with a plain message), never a crash. Never touch other
   entries. An existing `"untrusted"` entry is the user's and is never changed either: Codex then skips the
-  folder's settings without asking again, so setup ends "Almost done" (exit 1) and setup and `doctor` say how
-  to change it (`cli.codex_distrusts`). Uninstall removes exactly the blocks Full Fat appended and restores the file (a blank last line may be
-  lost): state key `codex_trust_added` lists every folder it trusted (Full Fat 0.1.0 stored one string, read as a
+  folder's settings without asking again, so setup ends "Almost done" (exit 1, also with `--no-trust`) and
+  setup and `doctor` say how to change it (`cli.codex_distrusts`). Uninstall removes exactly the blocks Full
+  Fat appended and restores the file (a blank last line may be lost): state key `codex_trust_added` lists every folder it trusted (Full Fat 0.1.0 stored one string, read as a
   list of one). When setup made `config.toml` itself (`codex_config_made`), uninstall deletes it if nothing is
   left in it, and the `config.toml.before-full-fat` backup setup made of it if that holds only Full Fat's own
   trust blocks and setup made it (`codex_backup_made`); when setup made `~/.codex` too (`codex_home_made`),
@@ -236,10 +236,11 @@ What CI proves, and only this:
   opened in the app had none of those tools and ran at high effort.
   An older Codex CLI may refuse those keys, so setup and `doctor` run `codex mcp list` in the folder
   (`apps.codex_folder_problem`, 30 s): a non-zero exit whose text mentions the settings file is a problem, and
-  the message gives Codex's install line as the update. When the user's own `~/.codex/config.toml` doesn't
-  parse (`apps.codex_settings_mistake`), Codex fails whatever its version, so the message names that file and
-  the line instead. No Codex CLI (app route), a timeout or another error
-  passes. The CI stand-ins answer `mcp` with 0.
+  the message gives Codex's install line as the update. When Codex failed and the user's own `~/.codex/config.toml`
+  doesn't parse either (`apps.codex_settings_mistake`), the message names that file and the line instead.
+  Python's `tomllib` reads TOML 1.0 only and Codex may accept newer forms, so that check alone never fails
+  setup: without a failed `codex mcp list` (the app route) it is only a hint. No Codex CLI (app route), a
+  timeout or another error passes. The CI stand-ins answer `mcp` with 0.
 - `jasp/`: the downloaded prompts and `source.txt`. `.full-fat.json`: the manifest.
 - `plots/` (only while or after a browser chat): copies of JASP's plot PNGs, made by `plots.Copier` in the
   Remote Control helper (`remote.watch`), at their path below JASP's temp folder (`.../temp/4/resources/1/x.png`
