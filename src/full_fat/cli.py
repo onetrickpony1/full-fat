@@ -294,7 +294,7 @@ def pick_persona(wanted: str | None, p: prompts.Prompts, ui: UI) -> str:
 
 def cmd_setup(a, ui: UI) -> int:
     st = state.load()
-    folder = Path(a.dir or st.get("dir") or state.default_workspace()).expanduser().absolute()
+    folder = _workspace_from(a, st)
     careful = st.get("careful", False) if a.careful is None else a.careful
     ui.say("Full Fat sets up a chat with Claude or ChatGPT that can see and work with JASP.")
     ui.say("It uses the subscription you already pay for. It asks a few simple questions on the way.")
@@ -510,7 +510,9 @@ BROWSER_UNAVAILABLE = {
 
 
 def _workspace_from(a, st: dict) -> Path:
-    return Path(a.dir or st.get("dir") or state.default_workspace()).expanduser().absolute()
+    """The chat folder as the system sees it (no "..", links followed): Codex looks up its trust entry by that
+    path."""
+    return Path(a.dir or st.get("dir") or state.default_workspace()).expanduser().resolve()
 
 
 def connect(j: jasp.Jasp, host: str, port: int, ui: UI, is_running=None, ping=None,

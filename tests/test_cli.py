@@ -605,6 +605,28 @@ def test_uninstall_removes_the_trust_entries_for_every_chat_folder(env, monkeypa
     assert (tmp_path / "ws" / "AGENTS.md").exists() and not (tmp_path / "ws2").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
+def test_the_chat_folder_is_recorded_and_trusted_as_the_system_sees_it(env, monkeypatch):
+    # Codex looks the folder up by its working folder: no "..", links followed (macOS /tmp is a link too)
+    tmp_path, conf = env
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+    (tmp_path / "a").mkdir()
+    monkeypatch.chdir(tmp_path / "a")
+    args = codex_setup_args(tmp_path, conf, monkeypatch)
+    args[args.index("--dir") + 1] = "../real/Full Fat"
+    assert cli.main(args) == 0
+    assert state.load()["dir"] == str(tmp_path / "real" / "Full Fat")
+    args[args.index("--dir") + 1] = str(tmp_path / "link" / "Full Fat2")
+    assert cli.main(args) == 0
+    assert state.load()["dir"] == str(tmp_path / "real" / "Full Fat2")
+    text = (apps.codex_home() / "config.toml").read_text()
+    assert f"'{tmp_path / 'real' / 'Full Fat'}'" in text and f"'{tmp_path / 'real' / 'Full Fat2'}'" in text
+    assert ".." not in text and "link" not in text
+    assert state.load()["codex_trust_added"] == [str(tmp_path / "real" / "Full Fat"),
+                                                 str(tmp_path / "real" / "Full Fat2")]
+
+
 def test_uninstall_keeps_a_codex_settings_file_the_user_made(env, monkeypatch):
     tmp_path, conf = env
     cfg = apps.codex_home() / "config.toml"
