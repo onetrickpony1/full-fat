@@ -60,6 +60,13 @@
   number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
   showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
   package number. A real 0.99.10 also no longer fetches 0.99.1's prompts. Not tried on Windows.
+- **Clicking the Full Fat icon twice no longer leaves JASP without its connection, or opens it twice.** A second
+  launch while JASP was still starting waited 30 seconds, said JASP "was started without its connection", and
+  when stopped switched the setting off before the first JASP had read it, so that JASP never answered. Started
+  within a few seconds, it opened a second JASP. `full-fat setup` during a launch did the same. Only one launch
+  at a time now switches the setting and opens JASP: another one waits for JASP to answer (and takes over only
+  if the first one ends without JASP), and setup leaves the setting alone. A JASP that is open with the setting
+  on is waited for as long as a JASP start, not 30 seconds.
 - **Upgrading from the old setup script no longer keeps JASP's connection on.** The old `setup.sh` switched
   the setting on for good and kept no record, so setup took it for yours, said "it stays on", and every launch
   left it on. When there is no record, the setting is on and the chat folder (or the script's own

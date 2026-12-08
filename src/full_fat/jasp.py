@@ -142,7 +142,7 @@ def _join(bom: str, rows: list[list[str]], nl: str) -> str:
 # - the same key twice: the last one wins;
 # - a value has quotes, escapes and ",": a value with an unquoted "," is a list;
 # - keys and section names ignore case on Windows only (qsettings_p.h);
-# - QVariant::toBool: a text is on unless it is empty, "0" or "false" in any case; a list is off.
+# - QVariant::toBool: a text is on unless it is empty, "0" or "false" in any case, and a list is off.
 _SPACE = " \t\n\r"
 _SPECIAL = "\n\r\";=\\"
 _TRIM = " \t\n\v\f\r"  # QByteArrayView::trimmed
@@ -334,7 +334,7 @@ def _qt_variant(s: str):
 
 
 def qt_bool(value) -> bool:
-    """QVariant::toBool for what Full Fat read: on unless empty, "0" or "false" (any case); anything but text is
+    """QVariant::toBool for what Full Fat read: on unless empty, "0" or "false" (any case). Anything but text is
     off."""
     return isinstance(value, str) and not (value == "" or value == "0" or value.lower() == "false")
 
@@ -348,7 +348,7 @@ def _same_key(a: str, b: str) -> bool:
 
 def _ini_parse(text: str) -> tuple[list[tuple[str, object, int, int]], list[tuple[int, int, bool]]]:
     """([(full key, value, start, end), ...] in file order, [(start, end, is General), ...] for the headers).
-    A General key's full key is its name; any other section's keys start with "<section>/". start and end are
+    A General key's full key is its name, and any other section's keys start with "<section>/". start and end are
     the logical line's span: end is before its line break or its ";" comment."""
     entries, headers = [], []
     section = ""
@@ -518,7 +518,7 @@ def _atomic_write(path: Path, text: str) -> None:
 # (qlockfile.cpp asFileContents): pid, program name, host name, host id, boot id. Full Fat leaves the two ids
 # empty, as Qt before 5.10 did; Qt then compares the host name. Like QLockFile (qlockfile_unix.cpp,
 # qlockfile_win.cpp, checked on qtbase's dev branch 2026-12-08), a lock is stale when its file is older than
-# 30 seconds, or when it is from this computer and its program has ended; on Linux and macOS Full Fat also
+# 30 seconds, or when it is from this computer and its program has ended. On Linux and macOS Full Fat also
 # holds flock() on it, and a stale lock is removed only when nobody holds that.
 QT_LOCK_STALE = 30.0  # QLockFile's default staleLockTime, which QSettings uses
 QT_LOCK_WAIT = 40.0   # Full Fat gives up after this long

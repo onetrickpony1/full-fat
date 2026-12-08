@@ -12,7 +12,11 @@ in JASP later, the next launch or setup records that instead (`refresh`).
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import os
 import time
+from pathlib import Path
 
 from . import jasp, state
 
@@ -113,3 +117,90 @@ def restore(rec: dict) -> None:
 def left_on(store: jasp.Store) -> bool:
     """On disk although it is not the user's own: a chat start that was interrupted, or an older Full Fat."""
     return store.enabled() and not users_own(record(store)) and record(store) is not None
+
+
+class LaunchLock:
+    """Only one Full Fat at a time switches the setting on and opens JASP: it holds this lock from switch_on to
+    switch_off. A second launch (a double-click while JASP is still starting) or a setup leaves the setting and
+    JASP alone while another holds it. The lock is the system's own file lock (flock, or msvcrt.locking on
+    Windows) on `launch.lock` in Full Fat's own folder, which also holds the pid: the system lets go of it when
+    the process ends, however it ends, so a lock of a launch that is gone is never in the way."""
+
+    WINDOWS_BYTE = 1 << 20  # the byte locked on Windows, past the pid, so the pid stays readable
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or state.config_dir() / "launch.lock"
+        self.fd: int | None = None
+
+    @property
+    def held(self) -> bool:
+        return self.fd is not None
+
+    def acquire(self) -> bool:
+        """Take the lock if nobody holds it. False when another launch holds it; OSError when the lock can't be
+        made at all."""
+        if self.fd is not None:
+            return True
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(3):  # the file of a lock just let go can be removed under us: try its successor
+            fd = os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+            try:
+                if not self._lock(fd):
+                    os.close(fd)
+                    return False
+                if os.name != "nt" and not jasp._same_file(self.path, fd):
+                    os.close(fd)
+                    continue
+                with contextlib.suppress(OSError):
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    os.ftruncate(fd, 0)
+                    os.write(fd, f"{os.getpid()}\n".encode())
+            except BaseException:
+                os.close(fd)
+                raise
+            self.fd = fd
+            return True
+        return False
+
+    def _lock(self, fd: int) -> bool:
+        try:
+            import fcntl
+        except ImportError:
+            import msvcrt
+            os.lseek(fd, self.WINDOWS_BYTE, os.SEEK_SET)
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError:
+                return False
+            return True
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                return False
+            raise
+        return True
+
+    def release(self) -> None:
+        fd, self.fd = self.fd, None
+        if fd is None:
+            return
+        if os.name == "nt":
+            with contextlib.suppress(OSError):
+                import msvcrt
+                os.lseek(fd, self.WINDOWS_BYTE, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            os.close(fd)
+            with contextlib.suppress(OSError):  # another launch may have it open: then it stays
+                os.remove(self.path)
+            return
+        with contextlib.suppress(OSError):
+            if jasp._same_file(self.path, fd):
+                os.unlink(self.path)
+        os.close(fd)
+
+    def __enter__(self) -> "LaunchLock":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()

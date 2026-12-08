@@ -104,6 +104,20 @@ def prepare_link(j: jasp.Jasp, ui: UI, folder: Path | None = None) -> bool:
         ui.problem("Full Fat could not find JASP's settings.")
         ui.say("  Run Full Fat again after opening and closing JASP once.")
         return False
+    with link.LaunchLock() as launch:
+        try:
+            mine = launch.acquire()
+        except OSError as e:
+            _records_problem(ui, e)
+            return False
+        if not mine:  # the setting is on only while that launch opens JASP, and it switches it off again
+            ui.ok("Full Fat is opening JASP in another window right now. JASP's connection for chats is switched "
+                  "off again when JASP has started.")
+            return True
+        return _prepare_link(store, ui, folders)
+
+
+def _prepare_link(store: jasp.Store, ui: UI, folders: list[Path]) -> bool:
     try:
         old_script = link.record(store) is None and store.enabled() and \
             any(workspace.made_by_old_script(f) for f in folders)
@@ -674,18 +688,34 @@ def connect(j: jasp.Jasp, host: str, port: int, ui: UI, is_running=None, ping=No
     """Make sure JASP is open and answers. Its connection is switched on only while Full Fat opens JASP, and
     is off again on disk however this ends (see link.py)."""
     store = j.write_store()
-    with StopSignals() as stops, console_close_guard(store):
+    launch = link.LaunchLock()
+    with StopSignals() as stops, console_close_guard(store, owns=lambda: launch.held):
         try:
-            return _connect(j, store, host, port, ui, is_running or jasp.running, ping or jasp.ping, start_wait)
+            return _connect(j, store, host, port, ui, is_running or jasp.running, ping or jasp.ping, start_wait,
+                            launch)
         finally:
-            if store is not None:
-                with stops.held(), SETTING_LOCK:
-                    try:
-                        link.switch_off(store)
-                    except OSError as e:
-                        if link.record(store) is not None:  # else Full Fat never got as far as changing it
-                            ui.problem(f"Full Fat could not switch JASP's connection off again ({e}). Run "
-                                       "full-fat setup to try again.")
+            with stops.held():
+                try:
+                    # Another launch that holds the lock is opening JASP: the setting is its to switch off
+                    if store is not None and _owns(launch):
+                        with SETTING_LOCK:
+                            try:
+                                link.switch_off(store)
+                            except OSError as e:
+                                if link.record(store) is not None:  # else Full Fat never got as far as changing it
+                                    ui.problem(f"Full Fat could not switch JASP's connection off again ({e}). "
+                                               "Run full-fat setup to try again.")
+                finally:
+                    launch.release()
+
+
+def _owns(launch: link.LaunchLock) -> bool:
+    """This launch holds the launch lock, or can take it now. A lock that can't be made at all doesn't stop a
+    switch-off."""
+    try:
+        return launch.acquire()
+    except OSError:
+        return True
 
 
 # Windows' console handler runs on a thread of its own: it and the main thread change the setting one at a time.
@@ -770,19 +800,20 @@ class _WindowsConsole:
 
 
 @contextlib.contextmanager
-def console_close_guard(store: jasp.Store | None, console=None):
+def console_close_guard(store: jasp.Store | None, console=None, owns=lambda: True):
     """Windows ends a console program when its window is closed without any `finally` (Python sees no signal
     for it). Windows first calls the handlers set with SetConsoleCtrlHandler, on a thread of their own, and
     gives them about 5 seconds: this one switches JASP's connection setting off. Logoff and shutdown are
     handled the same way, but Windows sends them only to console programs that have not loaded user32.dll,
     and Python's ssl loads it, so only closing the window is promised. The handler returns False, so Windows
-    then ends Full Fat as usual, and Ctrl+C still reaches Python. console stands in for Windows in tests."""
+    then ends Full Fat as usual, and Ctrl+C still reaches Python. console stands in for Windows in tests. owns:
+    whether this launch holds the launch lock (another launch's setting is left alone)."""
     if store is None or (console is None and os.name != "nt"):
         yield
         return
 
     def closing(event: int) -> bool:
-        if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
+        if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT) and owns():
             locked = SETTING_LOCK.acquire(timeout=4)  # the main thread may be writing; Windows waits about 5 s
             WINDOW_CLOSING.set()
             try:
@@ -810,17 +841,37 @@ def _reason(e: OSError) -> str:
     return e.strerror or str(e)
 
 
-def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait) -> bool:
+def _records_problem(ui: UI, e: OSError) -> None:
+    ui.problem(f"Full Fat could not save its own records in {keep(state.config_dir())}: {_reason(e)}.")
+    ui.say("  Check that there is free disk space and that you can change that folder, then try again.")
+
+
+def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait, launch: link.LaunchLock) -> bool:
     if ping(host, port):
         return True
     if store is None:
         ui.problem("Full Fat could not find JASP's settings, so it cannot connect to JASP.")
         ui.say("  Open and close JASP once, then run Full Fat setup again.")
         return False
+    try:
+        mine = launch.acquire()
+    except OSError as e:
+        _records_problem(ui, e)
+        return False
+    if not mine:
+        # Another Full Fat is opening JASP (the icon clicked twice): only wait for JASP to answer, and take over
+        # if that launch ends first. Never switch the setting or open JASP while it runs.
+        waiting(ui, "Full Fat is already opening JASP in another window. Waiting for JASP to answer...",
+                lambda: ping(host, port) or _owns(launch), timeout=start_wait)
+        if ping(host, port):
+            return True
+        if not launch.held:
+            ui.problem("JASP has not answered yet. Try again when the other Full Fat window is done.")
+            return False
     if is_running():
         if store.enabled() and waiting(ui, "JASP is open. Waiting for it to answer... If JASP shows a question "
                                        "(for example about checking for updates), answer it first.",
-                                       lambda: ping(host, port), timeout=30):
+                                       lambda: ping(host, port), timeout=start_wait):
             return True
         ui.say("JASP is open, but it was started without its connection for chats, and JASP only switches that "
                "on when it starts.")
@@ -837,8 +888,7 @@ def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait) -> bool
             ui.problem(f"Full Fat could not read JASP's settings in {keep(store.path)}: {_reason(e)}.")
             ui.say("  Check that you can open that file (or ask whoever manages this computer), then try again.")
         else:
-            ui.problem(f"Full Fat could not save its own records in {keep(state.config_dir())}: {_reason(e)}.")
-            ui.say("  Check that there is free disk space and that you can change that folder, then try again.")
+            _records_problem(ui, e)
         return False
     try:
         with SETTING_LOCK:
