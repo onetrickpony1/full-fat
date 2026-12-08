@@ -619,19 +619,15 @@ def test_trust_folder_named_config_toml_is_skipped(tmp_path, monkeypatch):
     assert apps.untrust_codex_folder(str(tmp_path / "Full Fat")) == "absent"
 
 
-def test_install_line_uses_wget_when_curl_is_missing(tmp_path, monkeypatch):
-    bin1 = tmp_path / "bin"
-    bin1.mkdir()
-    (bin1 / "wget").write_text("#!/bin/sh\n")
-    (bin1 / "wget").chmod(0o755)
-    monkeypatch.setenv("PATH", str(bin1))
+def test_install_line_uses_wget_when_curl_is_missing(monkeypatch):
+    # the line is for macOS and Linux: fake which() so the test means the same on every system
+    have = {"wget"}
+    monkeypatch.setattr(apps.shutil, "which", lambda name: f"/usr/bin/{name}" if name in have else None)
     assert apps.posix_line(apps.CLAUDE) == "wget -qO- https://claude.ai/install.sh | bash"
     assert apps.posix_line(apps.CODEX).startswith("wget -qO- https://chatgpt.com/")
-    (bin1 / "curl").write_text("#!/bin/sh\n")
-    (bin1 / "curl").chmod(0o755)
+    have.add("curl")
     assert apps.posix_line(apps.CLAUDE) == apps.CLAUDE.install_posix
-    (bin1 / "wget").unlink()
-    (bin1 / "curl").unlink()
+    have.clear()
     assert apps.posix_line(apps.CLAUDE) == apps.CLAUDE.install_posix
 
 
