@@ -150,7 +150,9 @@ What CI proves, and only this:
 - `installer`: `install.sh` / `install.ps1` from the checked-out code (`FULL_FAT_SOURCE`, not the published
   link), git hidden, stand-in JASP settings, stand-in chat apps (`tests/make_stand_in_apps.py`), `--yes`. The
   icon starts a stand-in chat in the folder (a fake JASP answers the ping; on Windows through the shortcut's
-  target), `doctor` must exit 0, uninstall must leave nothing (the Linux carton and the Windows shortcut too). `install.cmd` is not run.
+  target), `doctor` must exit 0, setup runs a second time, and uninstall must leave nothing: not the folder,
+  not any path the state's `launchers` recorded, not the Linux menu entry or any hicolor `full-fat.png`, not
+  the Windows `.ico`, and no `~/.codex/config.toml` when there was none before. `install.cmd` is not run.
   On Windows `install.ps1` also goes through `iex`, as the install line does, with a source that fails at once:
   it must stop with an error and leave no functions, variables or `$ErrorActionPreference` in the session.
 - `connector-intel-mac`: setup's connector start on an Intel Mac.

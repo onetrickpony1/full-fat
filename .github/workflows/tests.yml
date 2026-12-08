@@ -60,7 +60,9 @@ jobs:
           if git --version; then echo "git still works"; exit 1; fi
           mkdir -p "$RUNNER_TEMP/jasp"
           printf '[General]\naiEnabled=false\n' > "$RUNNER_TEMP/jasp/JASP.conf"
-          FULL_FAT_SETUP_ARGS="--yes --settings-file $RUNNER_TEMP/jasp/JASP.conf --jasp-version 0.99.0 --app both --no-sign-in" sh install.sh
+          if [ -e "$HOME/.codex/config.toml" ]; then codex_cfg_before=1; else codex_cfg_before=; fi
+          setup_args="--yes --settings-file $RUNNER_TEMP/jasp/JASP.conf --jasp-version 0.99.0 --app both --no-sign-in"
+          FULL_FAT_SETUP_ARGS="$setup_args" sh install.sh
           # setup leaves JASP's connection setting off: it is only switched on while Full Fat opens JASP
           if grep -q '^rpcServerEnabled=true' "$RUNNER_TEMP/jasp/JASP.conf"; then echo "setting left on"; exit 1; fi
           test -f "$HOME/Full Fat/AGENTS.md"
@@ -86,10 +88,28 @@ jobs:
           fi
           if grep -q '^rpcServerEnabled=true' "$RUNNER_TEMP/jasp/JASP.conf"; then echo "setting left on"; exit 1; fi
           "$HOME/.local/bin/full-fat" doctor
+          # setup a second time (an update): uninstall must still remove everything
+          "$HOME/.local/bin/full-fat" setup $setup_args
+          if [ "$RUNNER_OS" = macOS ]; then st="$HOME/Library/Application Support/full-fat/state.json"
+          else st="${XDG_CONFIG_HOME:-$HOME/.config}/full-fat/state.json"; fi
+          python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["launchers"]))' "$st" > "$RUNNER_TEMP/launchers.txt"
+          cat "$RUNNER_TEMP/launchers.txt"
+          test -s "$RUNNER_TEMP/launchers.txt"
           "$HOME/.local/bin/full-fat" uninstall --yes
-          if [ -e "$HOME/Full Fat" ] || [ -e "$icon" ]; then echo "uninstall left the folder or icon"; exit 1; fi
-          if [ -n "${carton:-}" ] && [ -e "$carton" ]; then echo "uninstall left the carton icon"; exit 1; fi
-          if grep -F "Full Fat']" "$HOME/.codex/config.toml"; then echo "trust entry not removed"; exit 1; fi
+          if [ -e "$HOME/Full Fat" ]; then find "$HOME/Full Fat"; echo "uninstall left the folder"; exit 1; fi
+          if [ -e "$icon" ]; then echo "uninstall left the icon"; exit 1; fi
+          while IFS= read -r x; do
+            if [ -n "$x" ] && [ -e "$x" ]; then echo "uninstall left $x"; exit 1; fi
+          done < "$RUNNER_TEMP/launchers.txt"
+          if [ "$RUNNER_OS" = Linux ]; then
+            data="${XDG_DATA_HOME:-$HOME/.local/share}"
+            if [ -e "$data/applications/full-fat.desktop" ]; then echo "uninstall left the menu entry"; exit 1; fi
+            if ls "$data"/icons/hicolor/*/apps/full-fat.png 2>/dev/null; then echo "uninstall left carton icons"; exit 1; fi
+          fi
+          if [ -z "$codex_cfg_before" ] && [ -e "$HOME/.codex/config.toml" ]; then
+            cat "$HOME/.codex/config.toml"; echo "uninstall left Codex's settings file"; exit 1
+          fi
+          if [ -e "$HOME/.codex/config.toml" ] && grep -F "Full Fat']" "$HOME/.codex/config.toml"; then echo "trust entry not removed"; exit 1; fi
           if grep -q '^rpcServerEnabled' "$RUNNER_TEMP/jasp/JASP.conf"; then echo "setting not restored"; exit 1; fi
       - name: install.ps1
         if: runner.os == 'Windows'
@@ -99,6 +119,8 @@ jobs:
           if (Get-Command git -ErrorAction SilentlyContinue) { Write-Host "git still on PATH"; exit 1 }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\jasp" | Out-Null
           Set-Content -Path "$env:RUNNER_TEMP\jasp\JASP.ini" -Value "[General]`r`naiEnabled=false"
+          $codexCfg = "$env:USERPROFILE\.codex\config.toml"
+          $codexCfgBefore = Test-Path $codexCfg
           $env:FULL_FAT_SETUP_ARGS = "--yes --settings-file $env:RUNNER_TEMP\jasp\JASP.ini --jasp-version 0.99.0 --app both --no-sign-in"
           powershell -ExecutionPolicy ByPass -File install.ps1
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -120,12 +142,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & "$env:USERPROFILE\.local\bin\full-fat.exe" doctor
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # setup a second time (an update): uninstall must still remove everything
+          & "$env:USERPROFILE\.local\bin\full-fat.exe" setup @($env:FULL_FAT_SETUP_ARGS -split " " | Where-Object { $_ })
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $made = @((Get-Content -Raw "$env:APPDATA\full-fat\state.json" | ConvertFrom-Json).launchers)
+          Write-Host "recorded: $($made -join ', ')"
+          if ($made.Count -eq 0) { exit 1 }
           & "$env:USERPROFILE\.local\bin\full-fat.exe" uninstall --yes
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (Select-String -Path "$env:RUNNER_TEMP\jasp\JASP.ini" -Pattern '^rpcServerEnabled' -Quiet) { exit 1 }
-          if (Test-Path "$env:USERPROFILE\Full Fat") { Write-Host "uninstall left the folder"; exit 1 }
+          if (Test-Path "$env:USERPROFILE\Full Fat") { Get-ChildItem -Recurse -Force "$env:USERPROFILE\Full Fat"; Write-Host "uninstall left the folder"; exit 1 }
           if ((Test-Path "$desk\Full Fat.lnk") -or (Test-Path $lnk.TargetPath) -or (Test-Path "$desk\Full Fat.cmd")) { Write-Host "uninstall left the icon"; exit 1 }
-          if (Select-String -Path "$env:USERPROFILE\.codex\config.toml" -SimpleMatch "Full Fat']" -Quiet) { exit 1 }
+          foreach ($x in $made + @("$env:APPDATA\full-fat\full-fat.ico")) {
+            if (Test-Path -LiteralPath $x) { Write-Host "uninstall left $x"; exit 1 }
+          }
+          if ((-not $codexCfgBefore) -and (Test-Path $codexCfg)) { Get-Content $codexCfg; Write-Host "uninstall left Codex's settings file"; exit 1 }
+          if ((Test-Path $codexCfg) -and (Select-String -Path $codexCfg -SimpleMatch "Full Fat']" -Quiet)) { exit 1 }
       - name: install.ps1 through iex leaves nothing in the session
         if: runner.os == 'Windows'
         shell: pwsh

@@ -292,8 +292,8 @@ window it ran in.
   - unit tests on Linux, macOS and Windows (Python 3.11 and the newest);
   - the install lines (`install.sh`, `install.ps1`, from the checked-out code, not the published link), with
     git hidden as on a new computer, a stand-in JASP settings file, stand-in chat apps and `--yes`; then the
-    icon starts a stand-in chat app in the chat folder, `full-fat doctor` must pass, and uninstall must leave
-    nothing behind. `install.cmd` is not run;
+    icon starts a stand-in chat app in the chat folder, `full-fat doctor` must pass, setup runs a second time,
+    and uninstall must leave nothing behind. `install.cmd` is not run;
   - on macOS (Apple Silicon) and Windows, the real JASP 0.99.0 is installed and its first-start question
     answered ahead. `full-fat launch` switches the connection on and JASP starts with it (on macOS Full Fat
     opens JASP; on Windows CI opens the ZIP copy while Full Fat waits), and jasp-mcp talks to it. The setting must
