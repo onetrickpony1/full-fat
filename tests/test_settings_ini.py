@@ -7,7 +7,8 @@ REAL = "[General]\naiEnabled=true\ncheckUpdates=true\nrecentFolders=/a, /b\nshow
 
 def test_get_only_general():
     assert ini_get(REAL, "rpcServerEnabled") is None
-    assert ini_get(REAL, "recentFolders") == "/a, /b"
+    assert ini_get(REAL, "aiEnabled") == "true"
+    assert ini_get(REAL, "recentFolders") == ""  # a list for Qt, not text
     assert ini_get('[General]\nrpcServerIp="10.0.0.1"\n', "rpcServerIp") == "10.0.0.1"
 
 
@@ -100,7 +101,7 @@ def test_lone_cr_line_endings_kept():
 
 def test_bom_is_kept_and_does_not_hide_general():
     text = BOM + REAL
-    assert ini_get(text, "recentFolders") == "/a, /b"
+    assert ini_get(text, "aiEnabled") == "true"
     out = ini_set(text, "rpcServerEnabled", "true")
     assert out == BOM + ini_set(REAL, "rpcServerEnabled", "true")
     assert out.count("[General]") == 1 and ini_get(out, "rpcServerEnabled") == "true"
@@ -146,3 +147,114 @@ def test_invalid_utf8_round_trips(tmp_path):
     path.write_bytes(raw)
     Store("ini", "test", path=path).set(KEY, True)
     assert path.read_bytes() == raw.replace(b"showRSyntax", b"rpcServerEnabled=true\nshowRSyntax")
+
+
+# What Qt 6.12's QSettings(IniFormat) reads for rpcServerEnabled in each file (checked with a small Qt program,
+# 2026-12-08): (file, Full Fat's text, on for JASP)
+QT_READS = [
+    ("rpcServerEnabled=false\n[General]\nfoo=1\n", "false", False),           # above any section: General
+    ("rpcServerEnabled=true\n[General]\nrpcServerEnabled=false\n", "false", False),  # the last one wins
+    ("[General]\nrpcServerEnabled=false\nrpcServerEnabled=true\n", "true", True),
+    ("[General] ;note\nrpcServerEnabled=true\n", "true", True),
+    ("[General]\nrpcServerEnabled=true ; I want this on\n", "true", True),    # ";" starts a comment
+    ('[General]\nrpcServerEnabled="fa;lse"\n', "fa;lse", True),              # not inside quotes
+    ("[General]\nrpcServerEnabled=yes\n", "yes", True),                      # toBool: only "", 0, false are off
+    ("[General]\nrpcServerEnabled=FALSE\n", "FALSE", False),
+    ("[General]\nrpcServerEnabled=00\n", "00", True),
+    ("[General]\nrpcServerEnabled= 0 \n", "0", False),
+    ("[General]\nrpcServerEnabled=a, b\n", "", False),                       # a list
+    ("[General]\nrpcServerEnabled=@Invalid()\n", "", False),
+    ("[General]\nrpcServerEnabled=\\x30\n", "0", False),
+    ("[General]\nrpcServerEnabled=tr\\\nue\n", "true", True),                # "\" joins the next line
+    ("[General]\nrpcServer%45nabled=true\n", "true", True),
+    ("[AI]\nrpcServerEnabled=true\n[%General]\nrpcServerEnabled=true\n", None, False),
+    ("[General]\n;rpcServerEnabled=true\n#rpcServerEnabled=true\n", None, False),
+    ('[General]\nx="a\n[AI]\nrpcServerEnabled=true\n"\n', None, False),     # inside x's quoted value
+    ("[]\nrpcServerEnabled=true\n", None, False),
+]
+
+
+def test_reads_like_qt():
+    from full_fat.jasp import qt_bool
+    for text, value, on in QT_READS:
+        assert ini_get(text, KEY) == value, text
+        assert qt_bool(ini_get(text, KEY)) is on, text
+
+
+def test_set_and_remove_change_every_line_qt_reads():
+    for text, _, _ in QT_READS:
+        for v in ("true", "false"):
+            out = ini_set(text, KEY, v)
+            assert ini_get(out, KEY) == v, text
+        gone = ini_remove(text, KEY)
+        assert ini_get(gone, KEY) is None, text
+    out = ini_set("rpcServerEnabled=false\n[General]\nfoo=1\n", KEY, "true")
+    assert out == "rpcServerEnabled=true\n[General]\nfoo=1\n"
+    out = ini_set("[General]\nrpcServerEnabled=false\nfoo=1\nrpcServerEnabled=false\n", KEY, "true")
+    assert out == "[General]\nfoo=1\nrpcServerEnabled=true\n"
+    assert ini_set("[General] ;note\nfoo=1\n", KEY, "true") == "[General] ;note\nfoo=1\nrpcServerEnabled=true\n"
+    assert ini_set("[General]\nrpcServerEnabled=no ; mine\n", KEY, "false") == \
+        "[General]\nrpcServerEnabled=false ; mine\n"
+    assert ini_remove("x=1\n[General]\nrpcServerEnabled=1\n[AI]\ny=2\n[general]\nrpcServerEnabled=0\n", KEY) == \
+        "x=1\n[General]\n[AI]\ny=2\n[general]\n"
+
+
+def test_keys_ignore_case_on_windows_only(monkeypatch):
+    from full_fat import jasp
+    text = "[General]\nRPCSERVERENABLED=true\n"
+    assert ini_get(text, KEY) is None
+    monkeypatch.setattr(jasp, "FOLD_CASE", True)
+    assert ini_get(text, KEY) == "true"
+    assert ini_get(ini_set(text, KEY, "false"), KEY) == "false"
+
+
+def test_a_change_that_would_read_back_wrong_is_refused(monkeypatch):
+    import pytest
+    from full_fat import jasp
+    with pytest.raises(jasp.SettingsNotUnderstood):
+        jasp._checked("[General]\nx=1\n", "[General]\nx=2\nrpcServerEnabled=true\n", KEY, "true")
+    with pytest.raises(jasp.SettingsNotUnderstood):
+        jasp._checked("[General]\nx=1\n", "[General]\nx=1\nrpcServerEnabled=false\n", KEY, "true")
+    # an insert that goes wrong falls back to a line of its own at the top, which Qt reads as General
+    monkeypatch.setattr(jasp, "_ini_insert", lambda text, key, value: text)
+    assert ini_set("[AI]\nx=1\n", KEY, "true") == "rpcServerEnabled=true\n[AI]\nx=1\n"
+
+
+def test_store_puts_the_file_back_when_it_reads_back_wrong(tmp_path, monkeypatch):
+    import pytest
+    from full_fat import jasp
+    conf = tmp_path / "JASP.conf"
+    conf.write_text("[General]\nrpcServerEnabled=true\nfoo=1\n")
+    real = jasp._atomic_write
+    calls = []
+
+    def mangled(path, text):  # something else changes the file as it is written
+        calls.append(text)
+        real(path, text.replace("foo=1", "foo=2") if len(calls) == 1 else text)
+    monkeypatch.setattr(jasp, "_atomic_write", mangled)
+    with pytest.raises(jasp.SettingsNotUnderstood):
+        Store("ini", "JASP", path=conf).set(KEY, False)
+    assert conf.read_text() == "[General]\nrpcServerEnabled=true\nfoo=1\n"
+
+
+def test_launch_cycle_with_the_key_above_general(tmp_path):
+    """The key above [General] was read as off while Qt read the added line as on, and the connection stayed
+    on after the launch (#23)."""
+    from full_fat import link
+    conf = tmp_path / "JASP.conf"
+    conf.write_text("rpcServerEnabled=false\n[General]\nfoo=1\n")
+    store = Store("ini", "JASP", path=conf)
+    assert link.switch_on(store) is True
+    assert conf.read_text().count(KEY) == 1
+    link.switch_off(store)
+    assert conf.read_text() == "rpcServerEnabled=false\n[General]\nfoo=1\n" and not link.left_on(store)
+
+
+def test_on_in_any_form_qt_reads_is_the_users_own(tmp_path):
+    from full_fat import link
+    for value in ("yes", "true ; I want this on", "1", "True"):
+        conf = tmp_path / f"{len(value)}.conf"
+        conf.write_text(f"[General]\nrpcServerEnabled={value}\n")
+        store = Store("ini", "JASP", path=conf)
+        assert link.users_own(link.remember(store)), value
+        assert link.switch_off(store) is False and store.enabled()

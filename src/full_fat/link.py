@@ -13,8 +13,6 @@ from __future__ import annotations
 
 from . import jasp, state
 
-ON = ("true", "1")
-
 
 def record(store: jasp.Store) -> dict | None:
     for c in state.load().get("jasp_changes", []):
@@ -38,7 +36,10 @@ def remember(store: jasp.Store) -> dict:
 
 def users_own(rec: dict | None) -> bool:
     """The setting was on before Full Fat touched it: it belongs to the user and stays on."""
-    return rec is not None and str(rec.get("previous")).lower() in ON
+    if rec is None:
+        return False
+    prev = rec.get("previous")
+    return jasp.qt_bool(str(prev).lower() if isinstance(prev, bool) else prev)
 
 
 def switch_on(store: jasp.Store) -> bool:

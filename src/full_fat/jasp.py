@@ -41,6 +41,7 @@ v0.98.8, v0.99.0 and development on 2026-11-22):
 
 from __future__ import annotations
 
+import bisect
 import contextlib
 import http.client
 import ipaddress
@@ -130,84 +131,356 @@ def _join(bom: str, rows: list[list[str]], nl: str) -> str:
     return bom + "".join(r[0] + (r[1] or (nl if i < last else "")) for i, r in enumerate(rows))
 
 
-def _is_general(line: str) -> bool:
-    s = line.strip()
-    return s.startswith("[") and s.endswith("]") and s[1:-1].strip().lower() == "general"
+# How Qt reads an INI file (qtbase src/corelib/io/qsettings.cpp, checked on the dev branch and against Qt 6.12's
+# QSettings on 2026-12-08): readIniLine, readIniFile, readIniSection, iniUnescapedKey, iniUnescapedStringList,
+# stringToVariant. JASP reads its settings with QSettings, so Full Fat reads them the same way:
+# - a logical line ends at \n or \r outside double quotes, or at a ";" outside quotes (the rest is a comment);
+#   a backslash takes the next character with it, so "\" at the end of a line joins the next line;
+# - a line that starts with "[" is a section header, named up to the first "]"; "general" in any case is the
+#   General section, and so are the keys above any section;
+# - the same key twice: the last one wins;
+# - a value has quotes, escapes and ",": a value with an unquoted "," is a list;
+# - keys and section names ignore case on Windows only (qsettings_p.h);
+# - QVariant::toBool: a text is on unless it is empty, "0" or "false" in any case; a list is off.
+_SPACE = " \t\n\r"
+_SPECIAL = "\n\r\";=\\"
+_TRIM = " \t\n\v\f\r"  # QByteArrayView::trimmed
+_ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", '"': '"', "?": "?",
+            "'": "'", "\\": "\\"}
+_HEX = "0123456789abcdefABCDEF"
+_NOT_TEXT = object()  # a value Qt reads as something other than text (a rectangle, a date, a list ...)
 
 
-def _general_bounds(lines: list[str]) -> tuple[int, int] | None:
-    """(header index, end index) of the [General] section, or None. Matched the way Qt does: the name
-    ignores case and spaces inside the brackets."""
-    start = None
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s.startswith("[") and s.endswith("]"):
-            if start is not None:
-                return start, i
-            if _is_general(s):
-                start = i
-    return (start, len(lines)) if start is not None else None
+class SettingsNotUnderstood(OSError):
+    """A change to JASP's settings file would not read back the way Full Fat meant it, so it was not made."""
+
+
+def _ini_lines(text: str, pos: int):
+    """Qt's logical lines from pos on: (start, end, position of the "=" or -1). Port of readIniLine."""
+    n = len(text)
+    while True:
+        in_quotes, eq = False, -1
+        start = pos
+        while start < n and text[start] in _SPACE:
+            start += 1
+        i = start
+        while i < n:
+            ch = text[i]
+            i += 1
+            if ch not in _SPECIAL:
+                continue
+            if ch == "=":
+                if not in_quotes and eq == -1:
+                    eq = i - 1
+            elif ch in "\n\r":
+                if i == start + 1:
+                    start += 1
+                elif not in_quotes:
+                    i -= 1
+                    break
+            elif ch == "\\":
+                if i < n:
+                    c = text[i]
+                    i += 1
+                    if i < n and ((c == "\n" and text[i] == "\r") or (c == "\r" and text[i] == "\n")):
+                        i += 1
+            elif ch == '"':
+                in_quotes = not in_quotes
+            else:  # ";"
+                if i == start + 1:
+                    while i < n and text[i] not in "\n\r":
+                        i += 1
+                    while i < n and text[i] in _SPACE:
+                        i += 1
+                    start = i
+                elif not in_quotes:
+                    i -= 1
+                    break
+        pos = i
+        if i <= start:
+            return
+        yield start, i, eq
+
+
+def _ini_key(raw: str) -> str:
+    """Port of iniUnescapedKey: "\\" is "/", %XX and %UXXXX are characters."""
+    out, i, n = [], 0, len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == "\\":
+            out.append("/")
+            i += 1
+            continue
+        if ch != "%" or i == n - 1:
+            out.append(ch)
+            i += 1
+            continue
+        first, digits = i + 1, 2
+        if raw[i + 1] == "U":
+            first, digits = i + 2, 4
+        part = raw[first:first + digits]
+        if first + digits > n or not part or any(c not in _HEX for c in part):
+            out.append("%")
+            i += 1
+            continue
+        out.append(chr(int(part, 16)))
+        i = first + digits
+    return "".join(out)
+
+
+def _chop(s: str, limit: int) -> str:
+    while len(s) > limit and s[-1] in " \t":
+        s = s[:-1]
+    return s
+
+
+def _ini_value(raw: str):
+    """Port of iniUnescapedStringList and stringToVariant: a str, a list of str, None (Qt's @Invalid()) or
+    _NOT_TEXT."""
+    cur, items, in_quotes, quoted = "", None, False, False
+    i, n = 0, len(raw)
+
+    def skip(i: int) -> int:
+        while i < n and raw[i] in " \t":
+            i += 1
+        return i
+
+    i = skip(i)
+    limit = 0
+    cut_short = False  # Qt's "goto end": the trailing spaces are not chopped
+    while i < n:
+        c = raw[i]
+        if c == "\\":
+            i += 1
+            if i >= n:
+                cut_short = True
+                break
+            ch = raw[i]
+            i += 1
+            if ch in _ESCAPES:
+                cur += _ESCAPES[ch]
+            elif ch == "x" or ch in "01234567":
+                base, ok = (16, _HEX) if ch == "x" else (8, "01234567")
+                if ch == "x":
+                    if i >= n:
+                        cut_short = True
+                        break
+                    if raw[i] not in _HEX:
+                        limit = len(cur)
+                        continue
+                    val = 0
+                else:
+                    val = int(ch)
+                while i < n and raw[i] in ok:
+                    val = (val * base + int(raw[i], 16)) & 0xFFFF
+                    i += 1
+                cur += chr(val)
+                if i >= n:
+                    cut_short = True
+                    break
+            elif ch in "\n\r":
+                if i < n and raw[i] in "\n\r" and raw[i] != ch:
+                    i += 1
+            limit = len(cur)
+        elif c == '"':
+            i += 1
+            quoted = True
+            in_quotes = not in_quotes
+            if not in_quotes:
+                i = skip(i)
+                limit = len(cur)
+        elif c == "," and not in_quotes:
+            if not quoted:
+                cur = _chop(cur, limit)
+            items = [] if items is None else items
+            items.append(cur)
+            cur, quoted = "", False
+            i = skip(i + 1)
+            limit = 0
+        else:
+            j = i + 1
+            while j < n and raw[j] not in '\\",':
+                j += 1
+            cur += raw[i:j]
+            i = j
+    if not cut_short and not quoted:
+        cur = _chop(cur, limit)
+    if items is not None:
+        items.append(cur)
+        if any(s.startswith("@") and not s.startswith("@@") for s in items):
+            return _NOT_TEXT  # a list of other things
+        return [s[1:] if s.startswith("@@") else s for s in items]
+    return _qt_variant(cur)
+
+
+def _qt_variant(s: str):
+    if s.startswith("@"):
+        if s.endswith(")"):
+            if s.startswith("@ByteArray("):
+                return s[11:-1]
+            if s.startswith("@String("):
+                return s[8:-1]
+            if s.startswith(("@Variant(", "@DateTime(")):
+                return _NOT_TEXT  # Qt's binary form: Full Fat doesn't read it and counts it as off
+            for name, count in (("@Rect(", 4), ("@Size(", 2), ("@Point(", 2)):
+                if s.startswith(name) and len(s[len(name):-1].split(" ")) == count:
+                    return _NOT_TEXT
+            if s == "@Invalid()":
+                return None
+        if s.startswith("@@"):
+            return s[1:]
+    return s
+
+
+def qt_bool(value) -> bool:
+    """QVariant::toBool for what Full Fat read: on unless empty, "0" or "false" (any case); anything but text is
+    off."""
+    return isinstance(value, str) and not (value == "" or value == "0" or value.lower() == "false")
+
+
+FOLD_CASE = os.name == "nt"  # keys ignore case in Qt's INI files on Windows only
+
+
+def _same_key(a: str, b: str) -> bool:
+    return a.lower() == b.lower() if FOLD_CASE else a == b
+
+
+def _ini_parse(text: str) -> tuple[list[tuple[str, object, int, int]], list[tuple[int, int, bool]]]:
+    """([(full key, value, start, end), ...] in file order, [(start, end, is General), ...] for the headers).
+    A General key's full key is its name; any other section's keys start with "<section>/". start and end are
+    the logical line's span: end is before its line break or its ";" comment."""
+    entries, headers = [], []
+    section = ""
+    for start, end, eq in _ini_lines(text, len(BOM) if text.startswith(BOM) else 0):
+        line = text[start:end]
+        if line.startswith("["):
+            close = line.find("]")
+            name = line[1:close if close >= 0 else len(line)].strip(_TRIM)
+            if name.lower() == "general":
+                section = ""
+            elif name.lower() == "%general":
+                section = name[1:] + "/"
+            else:
+                section = _ini_key(name) + "/"
+            headers.append((start, end, section == ""))
+        elif eq >= 0:
+            entries.append((section + _ini_key(text[start:eq].strip(_TRIM)), _ini_value(text[eq + 1:end]),
+                            start, end))
+    return entries, headers
+
+
+def _ini_find(text: str, key: str) -> list[tuple[str, object, int, int]]:
+    return [e for e in _ini_parse(text)[0] if _same_key(e[0], key)]
+
+
+def _ini_others(text: str, key: str) -> dict:
+    """Every other key and the value Qt reads for it (the last one wins)."""
+    out = {}
+    for k, v, _, _ in _ini_parse(text)[0]:
+        if not _same_key(k, key):
+            out[k.lower() if FOLD_CASE else k] = v
+    return out
 
 
 def ini_get(text: str, key: str) -> str | None:
-    lines = [r[0] for r in _split(text)[1]]
-    b = _general_bounds(lines)
-    # Qt writes top-level keys under [General]; keys before any section count too.
-    ranges = []
-    first_section = next((i for i, ln in enumerate(lines) if ln.strip().startswith("[")), len(lines))
-    ranges.append((0, first_section))
-    if b:
-        ranges.append((b[0] + 1, b[1]))
-    for lo, hi in ranges:
-        for line in lines[lo:hi]:
-            k, sep, v = line.partition("=")
-            if sep and k.strip() == key:
-                v = v.strip()
-                if len(v) >= 2 and v[0] == v[-1] == '"':
-                    v = v[1:-1]
-                return v
-    return None
+    """The value Qt reads for a General key, as text (None when the key is not there). A value that is not text
+    (a list, Qt's @Invalid() or binary form) reads as ""."""
+    found = _ini_find(text, key)
+    if not found:
+        return None
+    v = found[-1][1]
+    return v if isinstance(v, str) else ""
+
+
+def _row_bounds(text: str, start: int, end: int) -> tuple[int, int, int]:
+    """(start of the row holding start, end of the row holding end, end of its line break)."""
+    lo = max(text.rfind("\n", 0, start), text.rfind("\r", 0, start)) + 1
+    m = re.compile(r"\r\n|\n|\r").search(text, end)
+    return lo, (m.start() if m else len(text)), (m.end() if m else len(text))
+
+
+def _cut(text: str, start: int, end: int) -> str:
+    """Take one logical line out: its whole row when nothing else is on it, else only the line (a ";" comment
+    after it stays as a comment)."""
+    lo, hi, after = _row_bounds(text, start, end)
+    if not text[lo:start].strip(" \t") and not text[end:hi].strip(" \t"):
+        return text[:lo] + text[after:]
+    return text[:start] + text[end:]
+
+
+def _checked(old: str, new: str, key: str, value: str | None) -> str:
+    """new, if Qt reads key in it as value (None: not there) and every other key as in old."""
+    got = _ini_find(new, key)
+    ok = (not got) if value is None else (bool(got) and got[-1][1] == value)
+    if ok and _ini_others(new, key) == _ini_others(old, key):
+        return new
+    raise SettingsNotUnderstood("the file is laid out in a way Full Fat can't change safely, so it left it as "
+                                "it was")
+
+
+def _ini_insert(text: str, key: str, value: str) -> str:
+    """Add key=value to the first [General] section in sorted position, as Qt does, else a [General] section at
+    the top. Only for a key that is not in the file."""
+    nl = _newline(text) if text else os.linesep if os.name == "nt" else "\n"
+    bom, rows = _split(text)
+    entries, headers = _ini_parse(text)
+    general = next((h for h in headers if h[2]), None)
+    if general is None:
+        head = [["[General]", nl], [f"{key}={value}", nl]]
+        if rows:
+            head.append(["", nl])
+        return _join(bom, head + rows, nl)
+    starts, pos = [], len(bom)  # where each row starts in text
+    for r in rows:
+        starts.append(pos)
+        pos += len(r[0]) + len(r[1])
+
+    def row_of(offset: int) -> int:
+        return max(bisect.bisect_right(starts, offset) - 1, 0)
+
+    block_end = next((h[0] for h in headers if h[0] > general[0]), len(text))
+    first = row_of(general[1]) + 1
+    last = row_of(block_end) if block_end < len(text) else len(rows)
+    keys = {row_of(s): k for k, _, s, _ in entries if general[1] <= s < block_end}
+    insert = last
+    while insert > first and not rows[insert - 1][0].strip():
+        insert -= 1
+    for i in range(first, insert):
+        if i in keys and keys[i] > key:
+            insert = i
+            break
+    rows.insert(insert, [f"{key}={value}", nl])
+    return _join(bom, rows, nl)
 
 
 def ini_set(text: str, key: str, value: str) -> str:
-    """Set key=value in the [General] section, keeping everything else exactly as it was."""
-    nl = _newline(text) if text else os.linesep if os.name == "nt" else "\n"
-    bom, rows = _split(text)
-    lines = [r[0] for r in rows]
-    b = _general_bounds(lines)
-    if b:
-        for i in range(b[0] + 1, b[1]):
-            k, sep, _ = lines[i].partition("=")
-            if sep and k.strip() == key:
-                rows[i][0] = f"{key}={value}"
-                return _join(bom, rows, nl)
-        # insert in sorted position among the keys, as Qt does, else at the end of the section
-        insert = b[1]
-        while insert > b[0] + 1 and not lines[insert - 1].strip():
-            insert -= 1
-        for i in range(b[0] + 1, insert):
-            k, sep, _ = lines[i].partition("=")
-            if sep and k.strip() > key:
-                insert = i
-                break
-        rows.insert(insert, [f"{key}={value}", nl])
-        return _join(bom, rows, nl)
-    head = [["[General]", nl], [f"{key}={value}", nl]]
-    if rows:
-        head.append(["", nl])
-    return _join(bom, head + rows, nl)
+    """Set key=value in the General section, keeping everything else exactly as it was. Every line Qt would read
+    for the key goes: the last one is changed, the others are taken out. Raises SettingsNotUnderstood when the
+    result would not read back as meant."""
+    found = _ini_find(text, key)
+    if found:
+        _, _, start, end = found[-1]
+        end = start + len(text[start:end].rstrip(" \t"))
+        new = text[:start] + f"{key}={value}" + text[end:]
+        for _, _, s, e in reversed(found[:-1]):
+            new = _cut(new, s, e)
+        return _checked(text, new, key, value)
+    try:
+        return _checked(text, _ini_insert(text, key, value), key, value)
+    except SettingsNotUnderstood:
+        # a line of its own at the very top is a General key whatever follows it
+        bom = BOM if text.startswith(BOM) else ""
+        nl = _newline(text) if text else "\n"
+        return _checked(text, bom + f"{key}={value}{nl}" + text[len(bom):], key, value)
 
 
 def ini_remove(text: str, key: str) -> str:
-    nl = _newline(text)
-    bom, rows = _split(text)
-    lines = [r[0] for r in rows]
-    b = _general_bounds(lines)
-    if not b:
-        return text
-    keep = [r for i, r in enumerate(rows)
-            if not (b[0] < i < b[1] and r[0].partition("=")[1] and r[0].partition("=")[0].strip() == key)]
-    return _join(bom, keep, nl)
+    """Take out every line Qt would read for the key."""
+    found = _ini_find(text, key)
+    new = text
+    for _, _, start, end in reversed(found):
+        new = _cut(new, start, end)
+    return _checked(text, new, key, None)
 
 
 def _read(path: Path) -> str:
@@ -268,7 +541,7 @@ class Store:
         return {"1": "true", "0": "false"}.get(v, v)
 
     def enabled(self) -> bool:
-        return (self.get(KEY_ENABLED) or "").lower() in ("true", "1")
+        return qt_bool(self.get(KEY_ENABLED))
 
     def backup(self, folder: Path) -> Path | None:
         """Copy the whole settings to the backup folder (once: the first copy is the original)."""
@@ -288,8 +561,7 @@ class Store:
 
     def set(self, key: str, value: bool) -> None:
         if self.kind == "ini":
-            text = _read(self.path) if self.exists() else ""
-            _atomic_write(self.path, ini_set(text, key, "true" if value else "false"))
+            self._change(key, "true" if value else "false")
             return
         r = run(["defaults", "write", self.domain, key, "-bool", "true" if value else "false"])
         if r is None or r.returncode != 0:
@@ -298,11 +570,31 @@ class Store:
     def remove(self, key: str) -> None:
         if self.kind == "ini":
             if self.exists():
-                _atomic_write(self.path, ini_remove(_read(self.path), key))
+                self._change(key, None)
             return
         r = run(["defaults", "delete", self.domain, key])
         if r is None or r.returncode < 0:  # not run, or stopped by a signal (an absent key is exit code 1)
             raise OSError(f"defaults delete failed: {r.stderr if r else 'not found'}")
+
+    def _change(self, key: str, value: str | None) -> None:
+        """Set (value) or take out (None) a key in the INI file, then read the file again: when it doesn't say
+        what was meant, put back what was there and stop."""
+        existed = self.exists()
+        text = _read(self.path) if existed else ""
+        new = ini_remove(text, key) if value is None else ini_set(text, key, value)
+        if new == text:
+            return
+        _atomic_write(self.path, new)
+        try:
+            _checked(text, _read(self.path), key, value)
+        except OSError:
+            if existed:
+                _atomic_write(self.path, text)
+            else:
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.realpath(self.path))
+            raise SettingsNotUnderstood("the file did not read back as Full Fat wrote it, so Full Fat put back "
+                                        "what was there") from None
 
     def to_json(self) -> dict:
         return {"kind": self.kind, "label": self.label,

@@ -60,6 +60,13 @@
   number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
   showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
   package number. A real 0.99.10 also no longer fetches 0.99.1's prompts. Not tried on Windows.
+- **JASP's settings are read the way JASP reads them, also when edited by hand.** A `rpcServerEnabled=false`
+  line above `[General]` made Full Fat add a second line that JASP read as on, while Full Fat still read off, so
+  the connection stayed on after every launch. A key listed twice, `[General] ;note`, a `; comment` after the
+  value, or a value such as `yes` were read differently from JASP too, so a launch could fail or your own "on"
+  was switched off. Full Fat now reads the file the way Qt does, changes or removes every line JASP would read
+  for the setting, and reads the file again after writing: when it doesn't say what was meant, Full Fat puts
+  back what was there and says so.
 - **Uninstall no longer forgets a chat folder you keep, or one from before.** Answering No to deleting the
   chat folder's files still deleted Full Fat's record of it, so a second uninstall (and launch and doctor) looked
   in `~/Full Fat` instead and did nothing, and a Codex trust entry it had to leave could never be taken out. After

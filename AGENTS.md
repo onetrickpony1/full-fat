@@ -80,7 +80,14 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   Code or Codex; `--install-apps` is the explicit switch. Setup exits 1 (not "Done") when no chat app is ready.
 - **Settings files keep their form.** Writes to `~/.codex/config.toml` and JASP's INI go through symlinks to the
   real file, keep its permissions and its line endings (`apps.write_keep`, `jasp._atomic_write`). Removing the
-  trust block is refused when keys follow it in its table.
+  trust block is refused when keys follow it in its table. JASP's INI is read the way Qt's QSettings reads it
+  (`jasp._ini_parse`, a port of qsettings.cpp's readIniLine/readIniFile/readIniSection): keys above any section
+  are General, the last of a repeated key wins, `;` outside quotes starts a comment, keys ignore case on Windows
+  only, and on/off is `QVariant::toBool` (`jasp.qt_bool`: off only for empty, `0` or `false`; a list is off).
+  A change rewrites the last line Qt reads for the key and takes out the others, and is refused
+  (`jasp.SettingsNotUnderstood`) unless the new text reads back with the key as meant and every other key as
+  before; after writing, the file is read again and put back when it doesn't. Checked against Qt 6.12 on random
+  hand-edited files; Qt never writes these shapes itself.
 - **Codex trust**: only append a `[projects."<chat folder>"]` table to `~/.codex/config.toml` when there is no
   entry for that folder, the file is UTF-8 (a leading BOM is kept) and parses, `projects` is a table of tables and
   the new text parses too. Any other shape, a trust level that is not "trusted" or "untrusted", or a file that
