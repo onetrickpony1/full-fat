@@ -346,3 +346,82 @@ def test_trust_dotted_keys_are_kept_and_parsed(tmp_path, monkeypatch):
     data = tomllib.loads(new)
     assert data["projects"]["/other"]["trust_level"] == "trusted"
     assert data["projects"][str(tmp_path / "Full Fat")]["trust_level"] == "trusted"
+
+
+@pytest.mark.parametrize("level", ['5', '"maybe"', '"Trusted"', '["trusted"]'])
+def test_trust_odd_trust_level_is_not_trusted(tmp_path, monkeypatch, level):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    folder = tmp_path / "Full Fat"
+    text = f'[projects.{apps._toml_key(str(folder))}]\ntrust_level = {level}\n'
+    (tmp_path / "config.toml").write_text(text)
+    assert apps.codex_trust_state(text, str(folder)) == "unreadable"
+    assert apps.trust_codex_folder(folder) == "skipped"
+    assert (tmp_path / "config.toml").read_text() == text
+
+
+def test_trust_with_bom(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    text = "﻿model = 'x'\n"
+    (tmp_path / "config.toml").write_bytes(text.encode("utf-8"))
+    folder = tmp_path / "Full Fat"
+    assert apps.trust_codex_folder(folder) == "added"
+    new = (tmp_path / "config.toml").read_bytes().decode("utf-8")
+    assert new.startswith(text) and new.count("﻿") == 1
+    assert apps.trust_codex_folder(folder) == "already"
+    assert apps.untrust_codex_folder(str(folder)) == "removed"
+    assert (tmp_path / "config.toml").read_bytes().decode("utf-8") == text
+
+
+@pytest.mark.parametrize("text", ["a = 1", "a = 1  # note", "a = 1\n", "a = 1\n\n", "a = 1\r\nb = 2", ""])
+def test_trust_untrust_round_trip_exact(tmp_path, monkeypatch, text):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_bytes(text.encode())
+    folder = tmp_path / "Full Fat"
+    assert apps.trust_codex_folder(folder) == "added"
+    assert apps.untrust_codex_folder(str(folder)) == "removed"
+    got = (tmp_path / "config.toml").read_bytes().decode()
+    if text.endswith("\n\n"):
+        assert got == text[:-1]  # known: a blank last line is not restored
+    else:
+        assert got == text
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), reason="needs a normal user")
+def test_trust_read_only_folder_is_skipped(tmp_path, monkeypatch):
+    home = tmp_path / "codex"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    text = "a = 1\n"
+    (home / "config.toml").write_text(text)
+    home.chmod(0o555)
+    try:
+        assert apps.trust_codex_folder(tmp_path / "Full Fat") == "skipped"
+        assert apps.untrust_codex_folder(str(tmp_path / "Full Fat")) in ("absent", "left")
+        assert sorted(p.name for p in home.iterdir()) == ["config.toml"]
+        assert (home / "config.toml").read_text() == text
+    finally:
+        home.chmod(0o755)
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), reason="needs a normal user")
+def test_untrust_read_only_folder_is_left(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text("a = 1\n")
+    folder = tmp_path / "Full Fat"
+    assert apps.trust_codex_folder(folder) == "added"
+    text = (tmp_path / "config.toml").read_text()
+    tmp_path.chmod(0o555)
+    try:
+        assert apps.untrust_codex_folder(str(folder)) == "left"
+        assert (tmp_path / "config.toml").read_text() == text
+    finally:
+        tmp_path.chmod(0o755)
+
+
+def test_trust_folder_named_config_toml_is_skipped(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").mkdir()
+    assert apps.trust_codex_folder(tmp_path / "Full Fat") == "skipped"
+    assert (tmp_path / "config.toml").is_dir()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["config.toml"]
+    assert apps.untrust_codex_folder(str(tmp_path / "Full Fat")) == "absent"

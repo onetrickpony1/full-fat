@@ -18,10 +18,12 @@
   as your own AI prompt in two when it held certain rare line-break characters, and a file saved with a byte
   order mark (some older Windows editors add one) got a second `[General]` section, so JASP could start without
   its connection. Only real line breaks split lines now, the mark is kept, and line endings stay as they were.
-- **Setup no longer crashes on an unusual Codex settings file.** If Codex's settings file listed its projects in
-  a form Full Fat doesn't expect, or wasn't plain UTF-8 text, setup stopped with a traceback. Full Fat now
-  leaves that file untouched, says so in plain words and tells you to answer yes when Codex asks about the
-  folder.
+- **Setup and uninstall no longer crash on an unusual Codex settings file.** If the file listed its projects in a
+  form Full Fat doesn't expect, held a trust level it doesn't know, wasn't plain UTF-8 text, or couldn't be
+  written (read-only, or a folder in its place), setup stopped with a traceback. Full Fat now leaves the file
+  untouched, says so in plain words and tells you to answer yes when Codex asks about the folder. A file that
+  starts with a byte order mark now works, and removing the trust entry on uninstall restores the file,
+  also when it had no final line break.
 - **The JASP tools no longer vanish from the chat just after an analysis runs.** While JASP was busy, its
   connector took a busy answer for a closed JASP and dropped all its tools for a few seconds. Full Fat now uses
   the JASP team's fix for this (jasp-mcp pull request #2). Run setup again (or the install line) to get it.

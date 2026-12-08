@@ -128,6 +128,9 @@ def codex_home() -> Path:
     return Path(v) if v else Path.home() / ".codex"
 
 
+BOM = "\ufeff"
+
+
 def read_keep(path: Path) -> str:
     """A text file exactly as it is, line endings included."""
     with open(path, encoding="utf-8", newline="") as f:
@@ -139,11 +142,15 @@ def write_keep(path: Path, text: str) -> None:
     real = Path(os.path.realpath(path))
     real.parent.mkdir(parents=True, exist_ok=True)
     tmp = real.with_name(real.name + ".full-fat-tmp")
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
-    if real.exists():
-        shutil.copymode(real, tmp)
-    os.replace(tmp, real)
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        if real.exists():
+            shutil.copymode(real, tmp)
+        os.replace(tmp, real)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _newline(text: str) -> str:
@@ -160,7 +167,7 @@ def codex_trust_state(config_text: str, folder: str) -> str | None:
     """'trusted', 'untrusted', None (no entry), or 'unreadable' (the file doesn't parse, or its `projects`
     entry has a shape Full Fat won't add to)."""
     try:
-        data = tomllib.loads(config_text)
+        data = tomllib.loads(config_text.removeprefix(BOM))  # Codex accepts a leading byte order mark
     except tomllib.TOMLDecodeError:
         return "unreadable"
     projects = data.get("projects")
@@ -173,7 +180,8 @@ def codex_trust_state(config_text: str, folder: str) -> str | None:
         if os.path.normcase(os.path.normpath(k)) == want:
             if not isinstance(v, dict):
                 return "unreadable"
-            return str(v.get("trust_level") or "") or None
+            level = v.get("trust_level")
+            return level if level in ("trusted", "untrusted") else "unreadable"
     return None
 
 
@@ -189,8 +197,10 @@ def codex_trust_text(config_text: str, folder: str) -> str | None:
     nl = _newline(config_text)
     if not config_text or config_text.endswith(nl + nl):
         sep = ""
-    else:
-        sep = nl if config_text.endswith(nl) else nl + nl
+    elif config_text.endswith(nl):
+        sep = nl
+    else:  # no final line break: add just one, so removing the block can tell and restore the file exactly
+        sep = nl
     return config_text + sep + trust_block(folder, nl)
 
 
@@ -218,11 +228,18 @@ def trust_codex_folder(folder: Path) -> str:
             return "skipped"
     except Exception:  # noqa: BLE001
         return "skipped"
-    cfg.parent.mkdir(parents=True, exist_ok=True)
     backup = cfg.with_name("config.toml.before-full-fat")
-    if cfg.is_file() and not backup.exists():
-        shutil.copy2(cfg, backup)
-    write_keep(cfg, new)
+    made_backup = False
+    try:
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        if cfg.is_file() and not backup.exists():
+            shutil.copy2(cfg, backup)
+            made_backup = True
+        write_keep(cfg, new)
+    except OSError:  # read-only file or folder, a folder where the file should be: leave it alone
+        if made_backup:
+            backup.unlink(missing_ok=True)
+        return "skipped"
     return "added"
 
 
@@ -250,13 +267,20 @@ def untrust_codex_folder(folder: str) -> str:
     rest = [ln.strip() for ln in after.splitlines() if ln.strip() and not ln.strip().startswith("#")]
     if rest and not rest[0].startswith("["):
         return "left"
-    new = before.rstrip("\r\n") + (nl if before.strip() else "") + after
+    if before.strip() and before.endswith(nl) and not before.endswith(nl + nl):
+        new = before[:-len(nl)] + after  # the file had no final line break before Full Fat added the block
+    else:
+        new = before.rstrip("\r\n") + (nl if before.strip() else "") + after
     try:
-        if codex_trust_state(new, folder) is not None or tomllib.loads(new) != _without(tomllib.loads(text), folder):
+        if codex_trust_state(new, folder) is not None or (
+                tomllib.loads(new.removeprefix(BOM)) != _without(tomllib.loads(text.removeprefix(BOM)), folder)):
             return "left"
     except tomllib.TOMLDecodeError:
         return "left"
-    write_keep(cfg, new)
+    try:
+        write_keep(cfg, new)
+    except OSError:
+        return "left"
     return "removed"
 
 
