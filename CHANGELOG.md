@@ -72,7 +72,8 @@
   folder name is read correctly, and nothing stays behind in your window.
 - **On Windows the Full Fat icon's window stays open after Ctrl+C.** Ctrl+C ends a program with a code the
   window's check missed, so the window closed before you could read its last lines. It now waits for a key, as
-  after an error. Windows may first ask "Terminate batch job (Y/N)?": answer N to keep the window open.
+  after an error. If you pressed Ctrl+C at any point during the chat, Windows may ask "Terminate batch job
+  (Y/N)?" when it ends: answer N to keep the window open.
 
 ## 0.1.0 - 2026-11-23
 
