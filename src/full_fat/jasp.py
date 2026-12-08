@@ -41,6 +41,7 @@ v0.98.8, v0.99.0 and development on 2026-11-22):
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import plistlib
@@ -334,10 +335,14 @@ class Jasp:
 def connect_host(host: str | None) -> str:
     """The address to connect to for the address JASP listens on: a listen-all address means this computer."""
     h = (host or "").strip().strip("[]").strip()
-    if h in ("", "0.0.0.0"):
+    if not h:
         return DEFAULT_HOST
-    if h in ("::", "0:0:0:0:0:0:0:0"):
-        return "::1"
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return h  # a host name
+    if ip.is_unspecified:
+        return DEFAULT_HOST if ip.version == 4 else "::1"
     return h
 
 

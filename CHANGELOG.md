@@ -19,7 +19,9 @@
   `::` becomes `::1`.
 - **`doctor` and `launch` report the JASP you have now, not the one found at setup.** After a JASP update they
   kept saying the old version until setup was run again. Full Fat now saves only a version you typed with
-  `--jasp-version` and finds the installed version afresh each time. States from older versions still work.
+  `--jasp-version` and finds the installed version afresh each time. Setup reuses a version you typed before and
+  says so (`--jasp-version auto` clears it). A version saved by Full Fat 0.1.0 still counts when it is newer than
+  the one found.
 - **Setup no longer shows a traceback when the download of JASP's instructions goes wrong.** A connection that
   dropped mid-file, a proxy that did not answer properly and a Wi-Fi login page in another encoding each ended
   setup with a wall of error text. Each now gives the usual plain "Could not download JASP's instructions" message.

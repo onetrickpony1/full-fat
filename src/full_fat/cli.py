@@ -21,19 +21,37 @@ GITHUB = "https://github.com/onetrickpony1/full-fat"
 
 # ---------------------------------------------------------------------------- shared steps
 
+AUTO = "auto"  # --jasp-version auto: forget a saved version and use the one found
+
+
+def _detect_saved(settings_file: str | None, typed: str | None, st: dict) -> tuple[jasp.Jasp, str | None]:
+    """JASP, and the version a person set (typed now or saved earlier) that was used for it, if any."""
+    auto = (typed or "").lower() == AUTO
+    used = None if auto else typed or st.get("jasp_version_set")
+    j = jasp.detect(settings_file, used)
+    legacy = st.get("jasp_version") if "jasp_version_set" not in st and not auto and not used else None
+    if legacy:
+        old, now = jasp.parse_version(legacy), jasp.parse_version(j.version)
+        if old and (now is None or old > now):
+            j.version, used = legacy, legacy
+    return j, used
+
+
 def detect_saved(settings_file: str | None, typed: str | None, st: dict) -> jasp.Jasp:
-    """Detect JASP afresh. Only a version the user typed (now, or at setup) wins over what is found.
-    Older states saved the version found at setup under "jasp_version": used only when nothing is found now."""
-    j = jasp.detect(settings_file, typed or st.get("jasp_version_set"))
-    if j.version is None and st.get("jasp_version"):
-        j.version = st["jasp_version"]
-    return j
+    """Detect JASP afresh. Only a version the user typed (now, or saved at setup) wins over what is found.
+    A state from Full Fat 0.1.0 has the version under "jasp_version" (found or typed, no way to tell): it counts
+    only when it is newer than what is found, as with a Flatpak that reports an older version than it is."""
+    return _detect_saved(settings_file, typed, st)[0]
 
 
-def find_jasp(a, ui: UI) -> jasp.Jasp | None:
+def find_jasp(a, ui: UI, st: dict | None = None) -> jasp.Jasp | None:
     while True:
-        j = jasp.detect(a.settings_file, a.jasp_version)
+        j, used = _detect_saved(a.settings_file, a.jasp_version, st or {})
         if j.found:
+            if used and used != a.jasp_version:
+                ui.say(f"  Using JASP version {used}, as you set earlier. "
+                       f"Run setup with --jasp-version {AUTO} to use the version Full Fat finds instead.")
+            a.jasp_version = used or a.jasp_version
             return j
         ui.problem("Full Fat could not find JASP on this computer.")
         ui.say(f"  Download JASP from {jasp.DOWNLOAD_URL} , install it and open it once.")
@@ -235,7 +253,7 @@ def cmd_setup(a, ui: UI) -> int:
     ui.say("It uses the subscription you already pay for. It asks a few simple questions on the way.")
 
     ui.heading("JASP")
-    j = find_jasp(a, ui)
+    j = find_jasp(a, ui, st)
     if j is None or not check_version(j, ui):
         return 1
     if not prepare_link(j, ui):
@@ -346,7 +364,8 @@ def cmd_setup(a, ui: UI) -> int:
         old_launchers = [x for x in old_launchers if not remove_launcher(x, ui)]
     state.save({"dir": str(folder), "apps": keys, "persona": persona, "careful": careful,
                 "launchers": launchers + old_launchers, "settings_file": a.settings_file,
-                "jasp_version_set": a.jasp_version or None, "chatgpt_in": place or "terminal", "claude_in": claude_in})
+                "jasp_version_set": None if (a.jasp_version or "").lower() == AUTO else a.jasp_version or None,
+                "jasp_version": None, "chatgpt_in": place or "terminal", "claude_in": claude_in})
 
     if not exes:
         ui.heading("Not finished")
@@ -894,7 +913,8 @@ def parser() -> argparse.ArgumentParser:
                         help="don't ask anything: take the defaults, never wait, never install the chat apps "
                              "(for scripts and CI)")
     common.add_argument("--settings-file", help=argparse.SUPPRESS)  # a stand-in JASP settings file (tests, CI)
-    common.add_argument("--jasp-version", help="use this JASP version instead of the one found")
+    common.add_argument("--jasp-version", help="use this JASP version instead of the one found "
+                        "(\"auto\" goes back to the one found)")
 
     p = argparse.ArgumentParser(prog="full-fat", description=__doc__)
     p.add_argument("--version", action="version", version=f"full-fat {__version__}")

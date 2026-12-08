@@ -478,3 +478,9 @@ def test_listen_all_and_ipv6_addresses_make_working_urls(tmp_path):
     assert j.host_port() == ("127.0.0.1", 7)
     ini.write_text("[General]\nrpcServerIp=::\n")
     assert j.host_port()[0] == "::1"
+
+
+def test_any_spelling_of_the_unspecified_address_maps():
+    from full_fat import jasp
+    assert jasp.connect_host("::0") == "::1" and jasp.connect_host("0:0::0") == "::1"
+    assert jasp.connect_host("0.0.0.0") == "127.0.0.1" and jasp.connect_host("localhost") == "localhost"

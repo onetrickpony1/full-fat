@@ -838,4 +838,48 @@ def test_setup_saves_only_a_typed_version(env):
     tmp_path, conf = env
     assert cli.main(setup_args(tmp_path, conf)) == 0
     st = state.load()
-    assert st["jasp_version_set"] == "0.98.1" and "jasp_version" not in st
+    assert st["jasp_version_set"] == "0.98.1" and st["jasp_version"] is None
+
+
+def test_legacy_typed_version_beats_a_lagging_flatpak(monkeypatch):
+    monkeypatch.setattr(jasp, "_detect_os", lambda home: jasp.Jasp(found=True, flavour="flatpak", version="0.95.4"))
+    j = cli.detect_saved(None, None, {"jasp_version": "0.99.0"})
+    assert j.version == "0.99.0" and j.version_ok()
+    # a state written by this version has the key, so an old value no longer applies
+    assert cli.detect_saved(None, None, {"jasp_version": "0.99.0", "jasp_version_set": None}).version == "0.95.4"
+    assert cli.detect_saved(None, "auto", {"jasp_version_set": "0.99.0"}).version == "0.95.4"
+
+
+def test_setup_reuses_and_clears_the_saved_version(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    monkeypatch.setattr(jasp, "_detect_os", lambda home: jasp.Jasp(found=True, version="0.95.4"))
+    state.save({"jasp_version": "0.99.0"})  # saved by Full Fat 0.1.0
+    args = [a for a in setup_args(tmp_path, conf) if a not in ("--jasp-version", "0.98.1")]
+    assert cli.main(args) == 0
+    st = state.load()
+    assert st["jasp_version_set"] == "0.99.0" and st["jasp_version"] is None
+    assert "Using JASP version 0.99.0, as you set earlier" in " ".join(capsys.readouterr().out.split())
+    assert cli.main(args) == 0  # a later run uses the key, without a legacy value
+    assert "as you set earlier" in capsys.readouterr().out
+    assert cli.main(args + ["--jasp-version", "auto"]) == 1  # 0.95.4 is too old
+
+
+def test_doctor_reports_the_jasp_it_finds_now(env, capsys, monkeypatch):
+    tmp_path, conf = env
+    monkeypatch.setattr(jasp, "ping", lambda h, p, timeout=3: False)
+    monkeypatch.setattr(jasp, "_detect_os", lambda home: jasp.Jasp(found=True, version="0.98.8"))
+    cli.main([a for a in setup_args(tmp_path, conf) if a not in ("--jasp-version", "0.98.1")])
+    monkeypatch.setattr(jasp, "_detect_os", lambda home: jasp.Jasp(found=True, version="0.99.0"))
+    capsys.readouterr()
+    cli.main(["doctor", "--dir", str(tmp_path / "ws"), "--settings-file", str(conf)])
+    out = capsys.readouterr().out
+    assert "reports version 0.99.0" in out and "0.98.8" not in out
+
+
+def test_ipv6_address_in_preferences_gives_bracketed_urls(env):
+    tmp_path, conf = env
+    conf.write_text(REAL + "rpcServerIp=::1\nrpcServerPort=4321\n")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    mcp = json.loads((tmp_path / "ws" / ".mcp.json").read_text())
+    assert mcp["mcpServers"]["jasp"]["env"]["JASP_RPC_URL"] == "http://[::1]:4321/rpc"
+    assert 'JASP_RPC_URL = "http://[::1]:4321/rpc"' in (tmp_path / "ws" / ".codex" / "config.toml").read_text()
