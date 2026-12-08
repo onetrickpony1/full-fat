@@ -491,7 +491,8 @@ def cmd_setup(a, ui: UI) -> int:
     old_launchers = [x for x in st.get("launchers", []) if x not in launchers]
     if launchers:  # new icons were written, so they replace the ones recorded earlier
         old_launchers = [x for x in old_launchers if not remove_launcher(x, ui)]
-    state.save({"dir": str(folder), "apps": keys, "persona": persona, "careful": careful,
+    state.save({"dir": str(folder), "dirs": [x for x in chat_folders(st) if x != str(folder)] + [str(folder)],
+                "apps": keys, "persona": persona, "careful": careful,
                 "launchers": launchers + old_launchers, "settings_file": a.settings_file,
                 "jasp_version_set": None if (a.jasp_version or "").lower() == AUTO else a.jasp_version or None,
                 "jasp_version": None, "chatgpt_in": place or "terminal", "claude_in": claude_in})
@@ -925,16 +926,16 @@ def cmd_doctor(a, ui: UI) -> int:
 
 # ---------------------------------------------------------------------------- uninstall
 
-def remove_chat_folder(folder: Path, ui: UI) -> None:
+def remove_chat_folder(folder: Path, ui: UI) -> bool:
     """Delete what Full Fat wrote into the chat folder (the files its manifest lists, unchanged, and its own
     entries in the settings files it merged into), then the folder if nothing else is left. Never a folder
-    without Full Fat's manifest."""
+    without Full Fat's manifest. False when you chose to keep Full Fat's files there."""
     if not folder.is_dir():
-        return
+        return True
     m = workspace.read_manifest(folder)
     if not m:
         ui.say(f"  {keep(folder)} was not made by Full Fat (it has no {workspace.MANIFEST}), so it was left alone.")
-        return
+        return True
     files = m.get("files") if isinstance(m.get("files"), dict) else {}
     # settings files Full Fat merged into: only its own entries come out, the file goes only when that leaves
     # nothing of yours
@@ -964,7 +965,7 @@ def remove_chat_folder(folder: Path, ui: UI) -> None:
         ui.say(f"  {keep(folder / rel)} is a link to a file elsewhere, so Full Fat's entry for JASP was left in it.")
     if not ui.yes_no(f"Delete the files Full Fat made in {keep(folder)}?", True, on_eof=False):
         ui.say(f"  Kept {keep(folder)}")
-        return
+        return False
     plots.clear(folder)  # the plot copies made for the browser
     for p, left in write_back.items():
         try:
@@ -988,6 +989,7 @@ def remove_chat_folder(folder: Path, ui: UI) -> None:
         ui.ok(f"Removed Full Fat's files. {keep(folder)} still has your own files, so it was kept.")
     else:
         ui.ok(f"Removed {keep(folder)}")
+    return True
 
 
 def trusted_folders(st: dict) -> list[str]:
@@ -996,6 +998,16 @@ def trusted_folders(st: dict) -> list[str]:
     if isinstance(v, str):
         return [v] if v else []
     return [x for x in v if isinstance(x, str) and x] if isinstance(v, list) else []
+
+
+def chat_folders(st: dict) -> list[str]:
+    """Every chat folder setup made: the state's "dirs" (Full Fat 0.1.0 kept only "dir"), and the folders it
+    trusted in Codex (recorded before "dirs" was)."""
+    v = st.get("dirs")
+    found = [x for x in v if isinstance(x, str) and x] if isinstance(v, list) else []
+    if isinstance(st.get("dir"), str) and st["dir"]:
+        found.append(st["dir"])
+    return list(dict.fromkeys(found + trusted_folders(st)))
 
 
 def cmd_uninstall(a, ui: UI) -> int:
@@ -1007,7 +1019,15 @@ def cmd_uninstall(a, ui: UI) -> int:
         return 1
     for x in st.get("launchers", []):
         remove_launcher(x, ui)
-    remove_chat_folder(folder, ui)
+    kept = [] if remove_chat_folder(folder, ui) else [str(folder)]
+    # the other chat folders setup made (setup moved to another folder since): each is offered too
+    for other in chat_folders(st):
+        p = Path(other)
+        if p == folder or str(p) == str(folder) or not p.is_dir() or not workspace.read_manifest(p):
+            continue
+        ui.say(f"  Full Fat also made the chat folder {keep(p)} earlier.")
+        if not remove_chat_folder(p, ui):
+            kept.append(other)
     changes = [c for c in st.get("jasp_changes", []) if isinstance(c, dict) and isinstance(c.get("store"), dict)]
     for c in changes:
         try:
@@ -1018,19 +1038,18 @@ def cmd_uninstall(a, ui: UI) -> int:
     if changes:
         ui.ok("JASP's connection for chats is back to how it was before Full Fat.")
     trusted = trusted_folders(st)
+    left = []
     for folder_added in trusted:
         r = apps.untrust_codex_folder(folder_added)
         if r == "removed":
             ui.ok(f"Removed the Codex trust entry Full Fat had added for {keep(folder_added)}.")
         elif r == "left":
+            left.append(folder_added)
             ui.say(f"  Codex's trust entry for {keep(folder_added)} was left in "
                    f"{keep(apps.codex_home() / 'config.toml')}.")
-    earlier = [x for x in trusted if Path(x) != folder and Path(x).is_dir()]
-    if earlier:
-        ui.say("  Full Fat's files in earlier chat folders are left as they are: "
-               + ", ".join(str(keep(x)) for x in earlier))
-    if st.get("codex_config_made") and apps.remove_empty_codex_config(
-            trusted, bool(st.get("codex_home_made")), bool(st.get("codex_backup_made"))):
+    config_gone = bool(st.get("codex_config_made")) and apps.remove_empty_codex_config(
+        trusted, bool(st.get("codex_home_made")), bool(st.get("codex_backup_made")))
+    if config_gone:
         ui.ok("Removed Codex's settings file, which Full Fat had made and which is empty now.")
     if trusted:
         backup = apps.codex_home() / "config.toml.before-full-fat"
@@ -1039,6 +1058,18 @@ def cmd_uninstall(a, ui: UI) -> int:
     sf = state.state_file()
     if sf.exists():
         sf.unlink()
+    if kept or left:
+        # Full Fat still has files in a kept folder, or a trust entry it could not take out: remember those
+        # (and only those), so a later uninstall, launch or doctor still finds them
+        rest = {k: v for k, v in st.items() if k not in ("launchers", "jasp_changes", "dir", "dirs",
+                                                          "codex_trust_added")}
+        if config_gone or not left:
+            for k in ("codex_config_made", "codex_home_made", "codex_backup_made"):
+                rest.pop(k, None)
+        state.save({**rest, "dir": kept[0] if kept else st.get("dir"), "dirs": kept, "codex_trust_added": left})
+    for x in kept:
+        ui.say(f"  Full Fat's files in {keep(x)} are kept, and Full Fat still knows where they are. To remove "
+               f"them later: {keep(launcher.shell_command(['full-fat', 'uninstall', '--dir', x]))}")
     ui.say(f"Backups of JASP's settings are kept in {keep(state.backup_dir())}")
     ui.say("To remove Full Fat itself: uv tool uninstall full-fat")
     return 0

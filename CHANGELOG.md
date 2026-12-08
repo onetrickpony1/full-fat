@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Fixes
+- **Uninstall no longer forgets a chat folder you keep, or one from before.** Answering No to deleting the
+  chat folder's files still deleted Full Fat's record of it, so a second uninstall (and launch and doctor) looked
+  in `~/Full Fat` instead and did nothing, and a Codex trust entry it had to leave could never be taken out. After
+  setup in a second folder, uninstall cleaned only that one and left the first without a word. Setup now
+  remembers every chat folder it made, uninstall offers each one, and it keeps the record of a folder you kept
+  (with the line to remove it later) or a trust entry it left.
 - **A CLAUDE.md that links to AGENTS.md no longer leaves the chat without instructions.** Setup wrote through
   links: it read AGENTS.md's new text through the link and then wrote `@AGENTS.md` through it into AGENTS.md, so
   Claude and Codex got no instructions, and a linked `.claude` or `.codex` folder shared with other projects got

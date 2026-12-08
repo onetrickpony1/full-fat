@@ -729,8 +729,9 @@ def test_uninstall_removes_the_trust_entries_for_every_chat_folder(env, monkeypa
     assert cli.main(["uninstall", "--yes"]) == 0
     assert not cfg.exists() and not apps.codex_home().exists()
     out = " ".join(capsys.readouterr().out.split())
-    assert f"Full Fat's files in earlier chat folders are left as they are: {tmp_path / 'ws'}" in out
-    assert (tmp_path / "ws" / "AGENTS.md").exists() and not (tmp_path / "ws2").exists()
+    assert f"Full Fat also made the chat folder {tmp_path / 'ws'} earlier." in out
+    assert not (tmp_path / "ws").exists() and not (tmp_path / "ws2").exists()
+    assert not state.state_file().exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
@@ -753,6 +754,61 @@ def test_the_chat_folder_is_recorded_and_trusted_as_the_system_sees_it(env, monk
     assert ".." not in text and "link" not in text
     assert state.load()["codex_trust_added"] == [str(tmp_path / "real" / "Full Fat"),
                                                  str(tmp_path / "real" / "Full Fat2")]
+
+
+def uninstall_answering(*answers, extra=()):
+    """Uninstall with these answers, in order: Go ahead?, then one per chat folder."""
+    it = iter(answers)
+    a = cli.parser().parse_args(["uninstall", *extra])
+    return cli.cmd_uninstall(a, UI(inp=lambda prompt: next(it)))
+
+
+def test_uninstall_remembers_a_chat_folder_you_keep(env, capsys):
+    tmp_path, conf = env
+    args = setup_args(tmp_path, conf)
+    args[args.index("--dir") + 1] = str(tmp_path / "My Chats")
+    assert cli.main(args) == 0
+    capsys.readouterr()
+    assert uninstall_answering("y", "n") == 0
+    folder = tmp_path / "My Chats"
+    assert (folder / "AGENTS.md").exists() and conf.read_text() == REAL  # JASP's setting is back all the same
+    st = state.load()
+    assert st["dir"] == str(folder) and st["dirs"] == [str(folder)]
+    assert "jasp_changes" not in st and "launchers" not in st
+    out = " ".join(capsys.readouterr().out.split())
+    assert f"Full Fat's files in {folder} are kept, and Full Fat still knows where they are." in out
+    assert f"full-fat uninstall --dir '{folder}'" in out or os.name == "nt"
+    assert uninstall_answering("y", "y") == 0  # a later uninstall still finds it
+    assert not folder.exists() and not state.state_file().exists()
+
+
+def test_uninstall_offers_every_chat_folder_setup_made(env, capsys):
+    tmp_path, conf = env
+    first = setup_args(tmp_path, conf)
+    assert cli.main(first) == 0
+    second = list(first)
+    second[second.index("--dir") + 1] = str(tmp_path / "ws2")
+    assert cli.main(second) == 0
+    assert state.load()["dirs"] == [str(tmp_path / "ws"), str(tmp_path / "ws2")]
+    capsys.readouterr()
+    assert uninstall_answering("y", "y", "n") == 0  # ws2 (the current one) goes, ws is kept
+    assert not (tmp_path / "ws2").exists() and (tmp_path / "ws" / "AGENTS.md").exists()
+    assert f"Full Fat also made the chat folder {tmp_path / 'ws'} earlier." in " ".join(
+        capsys.readouterr().out.split())
+    assert state.load()["dirs"] == [str(tmp_path / "ws")] and state.load()["dir"] == str(tmp_path / "ws")
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not (tmp_path / "ws").exists() and not state.state_file().exists()
+
+
+def test_uninstall_keeps_the_record_of_a_trust_entry_it_had_to_leave(env, monkeypatch):
+    tmp_path, conf = env
+    assert cli.main(codex_setup_args(tmp_path, conf, monkeypatch)) == 0
+    cfg = apps.codex_home() / "config.toml"
+    cfg.write_text(cfg.read_text() + 'model = "mine"\n')  # a key below Full Fat's block: the block can't go
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not (tmp_path / "ws").exists()
+    st = state.load()
+    assert st["codex_trust_added"] == [str(tmp_path / "ws")] and st["dirs"] == []
 
 
 def test_uninstall_keeps_a_codex_settings_file_the_user_made(env, monkeypatch):

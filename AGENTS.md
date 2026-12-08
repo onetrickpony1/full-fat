@@ -62,9 +62,13 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   trusted (Full Fat 0.1.0 stored one string, read as a list of one). When setup made `config.toml` itself
   (`codex_config_made`), uninstall deletes it if nothing is left in it, and the `config.toml.before-full-fat`
   backup setup made of it if that holds only Full Fat's own trust blocks and setup made it (`codex_backup_made`);
-  when setup made `~/.codex` too (`codex_home_made`), that goes if it is empty then. Uninstall only cleans the
-  chat folder in state `dir`; earlier folders from the trust list are named as left alone. Claude Code has no
-  supported trust setting, so don't edit `~/.claude.json`.
+  when setup made `~/.codex` too (`codex_home_made`), that goes if it is empty then. Setup records every chat
+  folder it made in state `dirs` (`cli.chat_folders` also reads `dir` and the trust list, for older states).
+  Uninstall offers the folder in `dir` (or `--dir`), then each other one that still has a manifest, one question
+  each (paths compared resolved, so an old record of the same folder is not asked twice). When a folder is kept
+  (No) or a trust block is left, `state.json` stays with only those (`dir`, `dirs`, `codex_trust_added`) and the
+  `uninstall --dir` line is shown; launchers and JASP changes, which are undone, are dropped from it. Claude
+  Code has no supported trust setting, so don't edit `~/.claude.json`.
 - **The chat folder's name has a space** (`Full Fat`). Quote it in every script and command, and wrap paths in
   `ui.keep()` in messages, or the line wrapping splits them.
 - **Launchers are only removed or replaced if the state key `launchers` records them** and they still hold
