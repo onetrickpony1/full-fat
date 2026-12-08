@@ -59,6 +59,10 @@
   other's entries in that list, so uninstall finds all the copies. A browser link the system could not open
   no longer counts as opened, so a refused chat still starts again in the Terminal, and a link that opened
   is no longer forgotten when the helper is slow to stop.
+- **On Windows with both a Microsoft Store JASP and a newer installed JASP, the chat connects first time.**
+  Full Fat switched the connection on in the Store JASP's settings but opened the other JASP, which then started
+  without it, so the first chat waited and failed. Full Fat now switches the setting of the JASP it opens, and
+  only that one. When it cannot find the newer JASP's program, it opens the Store JASP and uses its settings.
 
 ## 0.1.0 - 2026-11-23
 

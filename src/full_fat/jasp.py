@@ -449,13 +449,17 @@ def detect_windows(env: dict, reg=None, home: Path | None = None) -> Jasp:
         j.open_cmd = ["explorer.exe", f"shell:AppsFolder\\{family}!JASP"]
     if msis:
         ver, loc = msis[0]
-        if not j.found or (parse_version(ver) or (0,)) > (parse_version(j.version) or (0,)):
+        exe = next((Path(loc) / n for n in WINDOWS_EXES if loc and (Path(loc) / n).is_file()), None)
+        newer = not j.found or (parse_version(ver) or (0,)) > (parse_version(j.version) or (0,))
+        # The setting must be switched on in the settings of the JASP Full Fat opens, and only there (link.py).
+        # So a newer installed (MSI) JASP wins over a Store one only when Full Fat can open it. Its settings are
+        # used even before they exist: they are the ones it reads when it starts.
+        if newer and (exe or not j.found):
             # The installed (MSI) JASP uses %APPDATA%\JASP\JASP.ini
             j.found, j.flavour, j.version = True, "msi", ver
-            j.stores = [Store("ini", "JASP", path=appdata / "JASP" / "JASP.ini")] + j.stores
+            j.stores = [Store("ini", "JASP", path=appdata / "JASP" / "JASP.ini")]
             j.plot_dirs = [local / "JASP" / "JASP" / "temp"] + j.plot_dirs
-            exe = next((Path(loc) / n for n in WINDOWS_EXES if loc and (Path(loc) / n).is_file()), None)
-            j.open_cmd = [str(exe)] if exe else j.open_cmd
+            j.open_cmd = [str(exe)] if exe else None
     if not j.found and (appdata / "JASP" / "JASP.ini").is_file():
         # A ZIP copy, or one we can't see in the registry.
         j.found, j.flavour = True, "zip"

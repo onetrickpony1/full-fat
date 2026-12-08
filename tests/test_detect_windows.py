@@ -92,3 +92,49 @@ def test_tasklist():
     assert jasp.parse_tasklist(out)
     assert not jasp.parse_tasklist('"notepad.exe","1","Console","1","1 K"\n')
     assert not jasp.parse_tasklist("INFO: No tasks are running which match the specified criteria.")
+
+
+def _both(tmp_path, with_exe: bool):
+    """A Store (MSIX) JASP 0.98.8 the user has opened, and a newer installed (MSI) JASP 0.99.0 not opened yet."""
+    appdata, local, prog = tmp_path / "Roaming", tmp_path / "Local", tmp_path / "Program Files" / "JASP"
+    prog.mkdir(parents=True)
+    if with_exe:
+        (prog / "JASPDesktop.exe").write_bytes(b"MZ")
+    family = "45842JASP.JASP_mmd5dc4ns5ztr"
+    msix_ini = local / "Packages" / family / "LocalCache" / "Roaming" / "JASP-Stats-MSIX" / "JASPDesktop.ini"
+    msix_ini.parent.mkdir(parents=True)
+    msix_ini.write_text("[General]\nrpcServerEnabled=false\n")
+    sub = jasp.UNINSTALL + r"\{GUID-1}"
+    reg = FakeReg({
+        ("HKCU", jasp.APPMODEL): {"keys": ["45842JASP.JASP_0.98.8.0_x64__mmd5dc4ns5ztr"]},
+        ("HKLM", jasp.UNINSTALL): {"keys": ["{GUID-1}"]},
+        ("HKLM", sub): {"values": {"DisplayName": "JASP", "DisplayVersion": "0.99.0.0", "InstallLocation": str(prog)}},
+    })
+    j = jasp.detect_windows({"APPDATA": str(appdata), "LOCALAPPDATA": str(local)}, reg=reg, home=tmp_path)
+    return j, appdata / "JASP" / "JASP.ini", msix_ini, prog
+
+
+def test_both_installed_switches_the_setting_of_the_jasp_it_opens(tmp_path):
+    j, msi_ini, msix_ini, prog = _both(tmp_path, with_exe=True)
+    assert j.flavour == "msi" and j.version == "0.99.0.0"
+    assert j.open_cmd == [str(prog / "JASPDesktop.exe")]
+    # The MSI JASP's settings don't exist yet, but they are the ones the opened JASP reads
+    assert j.write_store().path == msi_ini
+    assert all(s.path != msix_ini for s in j.stores)
+
+
+def test_both_installed_without_the_msi_program_opens_and_switches_the_store_jasp(tmp_path):
+    j, msi_ini, msix_ini, _ = _both(tmp_path, with_exe=False)
+    assert j.flavour == "msix" and j.version == "0.98.8.0"
+    assert j.open_cmd == ["explorer.exe", r"shell:AppsFolder\45842JASP.JASP_mmd5dc4ns5ztr!JASP"]
+    assert j.write_store().path == msix_ini
+    assert all(s.path != msi_ini for s in j.stores)
+
+
+def test_msi_without_its_program_still_uses_its_own_settings(tmp_path):
+    sub = jasp.UNINSTALL + r"\{GUID-1}"
+    reg = FakeReg({("HKLM", jasp.UNINSTALL): {"keys": ["{GUID-1}"]},
+                   ("HKLM", sub): {"values": {"DisplayName": "JASP", "DisplayVersion": "0.99.0.0"}}})
+    j = jasp.detect_windows({"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)}, reg=reg, home=tmp_path)
+    assert j.flavour == "msi" and j.open_cmd is None
+    assert j.write_store().path == tmp_path / "JASP" / "JASP.ini"
