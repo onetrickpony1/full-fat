@@ -77,3 +77,40 @@ def test_store_keeps_crlf_symlink_and_mode(tmp_path):
     assert oct(real.stat().st_mode & 0o777) == "0o640"
     s.remove("rpcServerEnabled")
     assert real.read_bytes() == b"[General]\r\nfoo=1\r\n"
+
+
+ODD = "[General]\naiCommonSystemPrompt=line one line two\x85three four\x0bfive\x1cx\naiEnabled=true\n"
+
+
+def test_unicode_line_separators_stay_inside_values():
+    out = ini_set(ODD, "rpcServerEnabled", "true")
+    assert out == ODD.replace("aiEnabled=true\n", "aiEnabled=true\nrpcServerEnabled=true\n")
+    assert ini_remove(out, "rpcServerEnabled") == ODD
+    assert ini_get(ODD, "aiCommonSystemPrompt") == "line one line two\x85three four\x0bfive\x1cx"
+    changed = ini_set(ODD, "aiEnabled", "false")
+    assert changed == ODD.replace("aiEnabled=true", "aiEnabled=false")
+
+
+def test_lone_cr_line_endings_kept():
+    text = REAL.replace("\n", "\r")
+    out = ini_set(text, "rpcServerEnabled", "true")
+    assert out == text.replace("recentFolders=/a, /b\r", "recentFolders=/a, /b\rrpcServerEnabled=true\r")
+    assert ini_remove(out, "rpcServerEnabled") == text
+
+
+def test_bom_is_kept_and_does_not_hide_general():
+    text = "﻿" + REAL
+    assert ini_get(text, "recentFolders") == "/a, /b"
+    out = ini_set(text, "rpcServerEnabled", "true")
+    assert out == "﻿" + ini_set(REAL, "rpcServerEnabled", "true")
+    assert out.count("[General]") == 1 and ini_get(out, "rpcServerEnabled") == "true"
+    assert ini_set(out, "rpcServerEnabled", "false").count("[General]") == 1
+    assert ini_remove(out, "rpcServerEnabled") == text
+    crlf = text.replace("\n", "\r\n")
+    assert ini_set(crlf, "rpcServerEnabled", "true").startswith("﻿[General]\r\n")
+
+
+def test_bom_first_key_and_no_general():
+    text = "﻿rpcServerEnabled=false\n[General]\nx=1\n"
+    assert ini_get(text, "rpcServerEnabled") == "false"
+    assert ini_set("﻿[Other]\nx=1\n", "rpcServerEnabled", "true").startswith("﻿[General]\nrpcServerEnabled=true\n")

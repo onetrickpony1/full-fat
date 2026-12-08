@@ -14,6 +14,10 @@
 - **The Linux test with a stand-in JASP no longer fails on Ubuntu.** The stand-in was a copy of `sleep`, which
   some systems build as one program that quits at once when it has another name. It is now a copy of Python, and
   the test says so clearly if the stand-in has died.
+- **Full Fat no longer damages JASP's settings file.** Switching JASP's connection on or off cut a setting such
+  as your own AI prompt in two when it held certain rare line-break characters, and a file saved with a byte
+  order mark (some older Windows editors add one) got a second `[General]` section, so JASP could start without
+  its connection. Only real line breaks split lines now, the mark is kept, and line endings stay as they were.
 - **Setup no longer crashes on an unusual Codex settings file.** If Codex's settings file listed its projects in
   a form Full Fat doesn't expect, or wasn't plain UTF-8 text, setup stopped with a traceback. Full Fat now
   leaves that file untouched, says so in plain words and tells you to answer yes when Codex asks about the

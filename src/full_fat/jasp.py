@@ -85,8 +85,22 @@ def run(cmd: list[str], timeout: float = 20) -> subprocess.CompletedProcess | No
 
 # ---------------------------------------------------------------------------- Qt INI files
 
+BOM = "\ufeff"
+
+
 def _newline(text: str) -> str:
-    return "\r\n" if "\r\n" in text else "\n"
+    if "\r\n" in text:
+        return "\r\n"
+    return "\r" if "\r" in text and "\n" not in text else "\n"
+
+
+def _lines(text: str) -> list[str]:
+    """The lines, split only at \\n, \\r\\n and \\r. str.splitlines also cuts at U+2028, U+0085 and others
+    that can sit inside a value. The text must have no BOM."""
+    lines = re.split(r"\r\n|\n|\r", text)
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def _general_bounds(lines: list[str]) -> tuple[int, int] | None:
@@ -103,7 +117,7 @@ def _general_bounds(lines: list[str]) -> tuple[int, int] | None:
 
 
 def ini_get(text: str, key: str) -> str | None:
-    lines = text.splitlines()
+    lines = _lines(text.removeprefix(BOM))
     b = _general_bounds(lines)
     # Qt writes top-level keys under [General]; keys before any section count too.
     ranges = []
@@ -125,14 +139,15 @@ def ini_get(text: str, key: str) -> str | None:
 def ini_set(text: str, key: str, value: str) -> str:
     """Set key=value in the [General] section, keeping everything else exactly as it was."""
     nl = _newline(text) if text else os.linesep if os.name == "nt" else "\n"
-    lines = text.splitlines()
+    bom = BOM if text.startswith(BOM) else ""
+    lines = _lines(text.removeprefix(BOM))
     b = _general_bounds(lines)
     if b:
         for i in range(b[0] + 1, b[1]):
             k, sep, _ = lines[i].partition("=")
             if sep and k.strip() == key:
                 lines[i] = f"{key}={value}"
-                return nl.join(lines) + nl
+                return bom + nl.join(lines) + nl
         # insert in sorted position among the keys, as Qt does, else at the end of the section
         insert = b[1]
         while insert > b[0] + 1 and not lines[insert - 1].strip():
@@ -143,22 +158,23 @@ def ini_set(text: str, key: str, value: str) -> str:
                 insert = i
                 break
         lines.insert(insert, f"{key}={value}")
-        return nl.join(lines) + nl
+        return bom + nl.join(lines) + nl
     head = ["[General]", f"{key}={value}"]
     if lines:
         head.append("")
-    return nl.join(head + lines) + nl
+    return bom + nl.join(head + lines) + nl
 
 
 def ini_remove(text: str, key: str) -> str:
     nl = _newline(text)
-    lines = text.splitlines()
+    bom = BOM if text.startswith(BOM) else ""
+    lines = _lines(text.removeprefix(BOM))
     b = _general_bounds(lines)
     if not b:
         return text
     keep = [ln for i, ln in enumerate(lines)
             if not (b[0] < i < b[1] and ln.partition("=")[1] and ln.partition("=")[0].strip() == key)]
-    return nl.join(keep) + nl
+    return bom + nl.join(keep) + nl
 
 
 def _read(path: Path) -> str:
