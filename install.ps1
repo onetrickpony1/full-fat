@@ -22,18 +22,27 @@
     # throw, not exit: when run with "irm ... | iex", exit would close the user's PowerShell window
     function Fail($msg) { Write-Host "`nFull Fat installer: $msg" -ForegroundColor Red; throw "Full Fat was not installed" }
 
+    # A path from a folder in a variable. Not Join-Path: it fails on a drive that isn't there (an unmapped
+    # network drive), and a bad folder here should only mean "not found"
+    function PathIn($dir, $name) {
+        if (-not $dir) { return }
+        try { [IO.Path]::Combine($dir, $name) } catch { }
+    }
     # Where uv's own installer puts uv.exe, in its order: UV_INSTALL_DIR, CARGO_DIST_FORCE_INSTALL_DIR,
     # UV_UNMANAGED_INSTALL (each as given, or its bin folder when it is Cargo's home), then XDG_BIN_HOME,
     # XDG_DATA_HOME\..\bin and %USERPROFILE%\.local\bin
     function UvCandidates {
         foreach ($d in $env:UV_INSTALL_DIR, $env:CARGO_DIST_FORCE_INSTALL_DIR, $env:UV_UNMANAGED_INSTALL) {
-            if ($d) { Join-Path $d "uv.exe"; Join-Path $d "bin\uv.exe" }
+            PathIn $d "uv.exe"; PathIn $d "bin\uv.exe"
         }
-        if ($env:XDG_BIN_HOME) { Join-Path $env:XDG_BIN_HOME "uv.exe" }
-        if ($env:XDG_DATA_HOME) { Join-Path $env:XDG_DATA_HOME "..\bin\uv.exe" }
-        Join-Path $env:USERPROFILE ".local\bin\uv.exe"
+        PathIn $env:XDG_BIN_HOME "uv.exe"
+        PathIn $env:XDG_DATA_HOME "..\bin\uv.exe"
+        PathIn $env:USERPROFILE ".local\bin\uv.exe"
     }
-    function FindUv { UvCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1 }
+    function FindUv {
+        UvCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf -ErrorAction SilentlyContinue) } |
+            Select-Object -First 1
+    }
 
     Say "Installing Full Fat"
 
@@ -45,8 +54,10 @@
         if (-not $UV) {
             Say "Installing uv (a Python manager, from astral.sh)"
             # In its own PowerShell, as astral.sh shows: uv's installer ends with "exit 1" when it fails, which
-            # would close the user's window here
-            $shell = (Get-Process -Id $PID).Path
+            # would close the user's window here. The same PowerShell as this one, from its own folder (the
+            # running program can be the ISE, which takes no -Command)
+            $exe = if ($PSVersionTable.PSEdition -eq "Core") { "pwsh.exe" } else { "powershell.exe" }
+            $shell = [IO.Path]::Combine($PSHOME, $exe)
             & $shell -NoProfile -ExecutionPolicy ByPass -Command "irm https://astral.sh/uv/install.ps1 | iex"
             if ($LASTEXITCODE -ne 0) { Fail "could not install uv (see above)" }
             $UV = FindUv
@@ -60,9 +71,14 @@
     if ($LASTEXITCODE -ne 0) { Fail "installing Full Fat failed (see above)" }
     # Best effort, like install.sh: Full Fat is started by its full path below, and its icon does not need PATH
     try { & $UV tool update-shell 2>&1 | Out-Null } catch { }
-    $Bin = & $UV tool dir --bin
+    # uv writes UTF-8; PowerShell reads a program's output in the console's code page, which garbles a folder
+    # whose name has accented letters. So read it as UTF-8 (the ISE has no console to set, hence the try)
+    $oldEncoding = $null
+    try { $oldEncoding = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+    try { $Bin = & $UV tool dir --bin }
+    finally { if ($oldEncoding) { try { [Console]::OutputEncoding = $oldEncoding } catch { } } }
     if ($LASTEXITCODE -ne 0 -or -not $Bin) { Fail "uv could not say where it installed Full Fat (see above)" }
-    $FF = Join-Path ([string]$Bin).Trim() "full-fat.exe"
+    $FF = [IO.Path]::Combine(([string]$Bin).Trim(), "full-fat.exe")
     if (-not (Test-Path -LiteralPath $FF)) { Fail "Full Fat was installed but $FF is missing" }
     $version = & $FF --version
     if ($LASTEXITCODE -ne 0) { Fail "Full Fat was installed but does not start (see above)" }
@@ -77,6 +93,7 @@
     }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "`nSetup stopped before the end. Run the same install line again any time to carry on."
-        if ($env:CI) { exit $LASTEXITCODE }
+        # throw, not exit, for the same reason as Fail (CI may be set on a user's computer too)
+        if ($env:CI) { throw "Full Fat setup exited with $LASTEXITCODE" }
     }
 }

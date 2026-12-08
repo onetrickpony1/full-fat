@@ -138,6 +138,8 @@ What CI proves, and only this:
   link), git hidden, stand-in JASP settings, stand-in chat apps (`tests/make_stand_in_apps.py`), `--yes`. The
   icon starts a stand-in chat in the folder (a fake JASP answers the ping; on Windows through the shortcut's
   target), `doctor` must exit 0, uninstall must leave nothing (the Linux carton and the Windows shortcut too). `install.cmd` is not run.
+  On Windows `install.ps1` also goes through `iex`, as the install line does, with a source that fails at once:
+  it must stop with an error and leave no functions, variables or `$ErrorActionPreference` in the session.
 - `connector-intel-mac`: setup's connector start on an Intel Mac.
 - `e2e-macos` (Apple Silicon) and `e2e-windows`: the real JASP 0.99.0, first-start dialog pre-answered.
   `full-fat launch` switches the setting on and JASP starts with its connection (macOS: Full Fat opens it;

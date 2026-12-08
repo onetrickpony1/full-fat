@@ -64,10 +64,15 @@
   without it, so the first chat waited and failed. Full Fat now switches the setting of the JASP it opens, and
   only that one. When it cannot find the newer JASP's program, it opens the Store JASP and uses its settings.
 - **The installers find uv where you told uv to go, and stop with a clear message when a step fails.** With
-  `UV_INSTALL_DIR` (or `XDG_BIN_HOME`) set, the installers looked for uv only in `.local\bin` and said it
-  could not be found. They now look where uv's own installer puts it. On Windows a failed uv install or a failed
-  `uv tool dir` ended in a confusing "missing" message, and the installer left its settings and helper commands
-  in your PowerShell window. Each step is now checked, and nothing stays behind in your window.
+  `UV_INSTALL_DIR` set, the installers could not find uv after installing it, and the Windows installer also
+  missed `XDG_BIN_HOME`. They now look where uv's own installer puts it. Offline, the macOS and Linux installer
+  now says it could not download uv, instead of saying uv can't be found. On Windows a failed uv install, a failed
+  `uv tool dir` or a user folder whose name has accented letters ended in a confusing "missing" message, and the
+  installer left its settings and helper commands in your PowerShell window. Each step is now checked, the
+  folder name is read correctly, and nothing stays behind in your window.
+- **On Windows the Full Fat icon's window stays open after Ctrl+C.** Ctrl+C ends a program with a code the
+  window's check missed, so the window closed before you could read its last lines. It now waits for a key, as
+  after an error. Windows may first ask "Terminate batch job (Y/N)?": answer N to keep the window open.
 
 ## 0.1.0 - 2026-11-23
 

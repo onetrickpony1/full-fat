@@ -106,7 +106,8 @@ def windows_script(cmd: list[str], folder: Path) -> str:
             "chcp 65001 >nul\r\n"
             f"title {NAME}\r\n"
             f"{args}\r\n"
-            "if errorlevel 1 pause\r\n")
+            # Ctrl+C ends a program with a negative code (0xC000013A), which "errorlevel 1" (1 or more) misses
+            "if errorlevel 1 (pause) else if not errorlevel 0 pause\r\n")
 
 
 def _desktop_quote(s: str) -> str:

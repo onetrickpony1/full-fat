@@ -18,6 +18,8 @@ def test_windows_script():
     s = launcher.windows_script([r"C:\Users\me\.local\bin\full-fat.exe"], PureWindowsPath(r"C:\Users\me\Full Fat"))
     assert "\r\n" in s and s.startswith("@echo off")
     assert r'"C:\Users\me\.local\bin\full-fat.exe" "launch" "--dir" "C:\Users\me\Full Fat"' in s
+    # the window stays open after an error and after Ctrl+C, whose exit code 0xC000013A is negative
+    assert s.endswith("\r\nif errorlevel 1 (pause) else if not errorlevel 0 pause\r\n")
 
 
 def test_linux_entry():

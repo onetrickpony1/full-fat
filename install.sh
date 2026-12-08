@@ -41,13 +41,16 @@ elif UV="$(find_uv)"; then
     :
 else
     say "Installing uv (a Python manager, from astral.sh)"
+    # Download first, then run: in "curl | sh" a failed download goes unnoticed (sh just gets no script)
     if command -v curl >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh | sh || fail "could not install uv (see above)"
+        uv_script="$(curl -LsSf https://astral.sh/uv/install.sh)" || fail "could not download uv (are you online?)"
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO- https://astral.sh/uv/install.sh | sh || fail "could not install uv (see above)"
+        uv_script="$(wget -qO- https://astral.sh/uv/install.sh)" || fail "could not download uv (are you online?)"
     else
         fail "needs curl or wget to download uv"
     fi
+    [ -n "$uv_script" ] || fail "could not download uv (are you online?)"
+    printf '%s\n' "$uv_script" | sh || fail "could not install uv (see above)"
     UV="$(find_uv)" || fail "uv was installed but can't be found; open a new terminal and run this again"
 fi
 

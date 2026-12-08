@@ -122,6 +122,25 @@ jobs:
           if (Test-Path "$env:USERPROFILE\Full Fat") { Write-Host "uninstall left the folder"; exit 1 }
           if ((Test-Path "$desk\Full Fat.lnk") -or (Test-Path $lnk.TargetPath) -or (Test-Path "$desk\Full Fat.cmd")) { Write-Host "uninstall left the icon"; exit 1 }
           if (Select-String -Path "$env:USERPROFILE\.codex\config.toml" -SimpleMatch "Full Fat']" -Quiet) { exit 1 }
+      - name: install.ps1 through iex leaves nothing in the session
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # The install line pipes the script into iex in the user's own window. A source that can't install
+          # stops it at once (uv is already there from the step above); the window must keep nothing of it.
+          Set-Content -Path "$env:RUNNER_TEMP\iex-check.ps1" -Value @'
+          $ErrorActionPreference = "SilentlyContinue"
+          $env:FULL_FAT_SOURCE = "full-fat @ file:///C:/no/such/full-fat"
+          $stopped = $false
+          try { Get-Content -Raw install.ps1 | Invoke-Expression } catch { $stopped = $true }
+          if (-not $stopped) { Write-Host "a failed install did not stop"; exit 1 }
+          if ($ErrorActionPreference -ne "SilentlyContinue") { Write-Host "ErrorActionPreference changed"; exit 1 }
+          if (Get-Command Say, Fail, FindUv -ErrorAction Ignore) { Write-Host "functions left in the session"; exit 1 }
+          if (Get-Variable Source, Python, UV -ErrorAction Ignore) { Write-Host "variables left in the session"; exit 1 }
+          Write-Host "nothing left in the session"
+          '@
+          powershell -NoProfile -ExecutionPolicy ByPass -File "$env:RUNNER_TEMP\iex-check.ps1"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
   # Intel Macs: the connector's packages must install there (a compiled package without an Intel wheel once
   # stopped it). Setup starts the connector once and fails if it can't.
