@@ -44,6 +44,7 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   anything else at a launcher's name (the user's own file, an unrecorded one, a link) is left alone with a plain
   message and the launcher takes the next free name (`Full Fat 2`, `full-fat-2.desktop`, `launcher._free_path`).
   Every file goes through a temporary file and `os.replace` (`launcher._write_file`), never through a link.
+  Uninstall never deletes a link at a recorded path (`launcher.remove` checks with `lstat`).
 - Plain English in every message a user sees. No "MCP", "RPC" or "config" in setup messages (README Notes and
   code comments may use them).
 

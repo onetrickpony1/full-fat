@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -186,8 +187,13 @@ def is_ours(path: Path) -> bool:
 
 def remove(path: Path) -> bool:
     """Delete a launcher or icon file. Only for paths recorded in Full Fat's state, and not if the contents were
-    replaced."""
-    if not path.is_file() or not is_ours(path):
+    replaced. A link is left alone, even to a file of Full Fat's: Full Fat never writes a link."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return False
+    except FileNotFoundError:
+        return False
+    if not is_ours(path):
         return False
     path.unlink()
     return True

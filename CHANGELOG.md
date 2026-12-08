@@ -89,6 +89,8 @@
   Desktop, also when the icon was called "Full Fat 2" or when there was no Desktop folder and the icon was only
   in the apps menu. It now gives the icon's real name and place, and on Linux also points to the apps menu. A
   second Linux icon now shows its own name ("Full Fat 2"), so two icons no longer share a label.
+- **Uninstall leaves a link alone.** If a recorded Full Fat icon had been replaced by a link to a file that
+  looked like Full Fat's, uninstall deleted the link. It now removes only real files.
 
 ## 0.1.0 - 2026-11-23
 

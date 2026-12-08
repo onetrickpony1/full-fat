@@ -401,3 +401,13 @@ def test_mac_says_when_a_rewritten_launcher_lost_its_picture(tmp_path, monkeypat
     assert lost == []  # a new file never had the picture
     launcher.create(tmp_path / "Full Fat", desktop=tmp_path, recorded=made, lost_picture=lost)
     assert lost == made
+
+
+@pytest.mark.skipif(os.name == "nt", reason="making links needs extra rights on Windows")
+def test_remove_leaves_a_link_alone(tmp_path):
+    ours = tmp_path / "elsewhere.desktop"
+    ours.write_text("[Desktop Entry]\nComment=Chat about JASP (Full Fat)\n")
+    link = tmp_path / "Full Fat.desktop"
+    link.symlink_to(ours)
+    assert not launcher.remove(link) and link.is_symlink() and ours.exists()
+    assert not launcher.remove(tmp_path / "gone.desktop")
