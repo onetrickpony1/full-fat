@@ -103,9 +103,84 @@ def test_watch_opens_the_chat_once_and_stops_with_the_chat(tmp_path, monkeypatch
             write_session(tmp_path / "cfg", 11, bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ2")
         return ticks["n"] < 8
     opened = []
-    url = remote.watch(11, folder, [], time.time(), still_running=running, open_link=opened.append,
+    url = remote.watch(11, folder, [], time.time(), still_running=running, open_link=opens(opened),
                        sleep=lambda s: None)
     assert opened == ["https://claude.ai/code/session_01GJRQ6enC4B5E8duDNG3uJ2"] == [url]
+
+
+def opens(opened, ok=True):
+    """A stand-in for apps.open_link that records the link and says whether the system took it."""
+    def open_link(url):
+        opened.append(url)
+        return ok
+    return open_link
+
+
+def test_a_link_the_system_refused_does_not_count_as_opened(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
+    write_session(tmp_path / "cfg", 13, bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ2")
+    ticks = iter(range(5))
+    opened, state = [], {}
+    assert remote.watch(13, tmp_path, [], time.time(), still_running=lambda: next(ticks) < 4,
+                        open_link=opens(opened, ok=False), sleep=lambda s: None, state=state) is None
+    assert len(opened) == 1  # tried once, not again every second
+    assert "opened" not in state
+
+
+def test_the_link_counts_as_opened_while_the_chat_still_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
+    write_session(tmp_path / "cfg", 14, bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ2")
+    state, seen = {}, []
+
+    def running():
+        seen.append(state.get("opened"))
+        return len(seen) < 3
+    remote.watch(14, tmp_path, [], time.time(), still_running=running, open_link=opens([]),
+                 sleep=lambda s: None, state=state)
+    assert seen[1] == "https://claude.ai/code/session_01GJRQ6enC4B5E8duDNG3uJ2"
+
+
+def test_an_error_in_one_tick_does_not_stop_the_helper(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
+    write_session(tmp_path / "cfg", 15, bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ2")
+    calls = []
+
+    def sync(self):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("something unexpected")
+        return []
+    monkeypatch.setattr(remote.plots.Copier, "sync", sync)
+    ticks = iter(range(4))
+    assert remote.watch(15, tmp_path, [], time.time(), still_running=lambda: next(ticks) < 3,
+                        open_link=opens([]), sleep=lambda s: None) is not None
+    assert len(calls) == 4  # every tick and the last copy
+
+
+def test_finish_keeps_a_link_still_being_opened(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
+    import threading  # noqa: PLC0415
+
+    class Running:
+        pid = 4322
+
+        def poll(self):
+            return None
+    write_session(tmp_path / "cfg", 4322, bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ2")
+    handed, release = threading.Event(), threading.Event()
+
+    def slow_open(url):  # the system's opener is slow to answer (apps.open_link waits up to 20 s)
+        handed.set()
+        release.wait(10)
+        return True
+    monkeypatch.setattr(apps, "open_link", slow_open)
+    h = remote.start_thread(Running(), tmp_path, [])
+    assert handed.wait(10)
+    try:
+        assert h.finish(timeout=0.1) == "https://claude.ai/code/session_01GJRQ6enC4B5E8duDNG3uJ2"
+    finally:
+        release.set()
+        h.join(10)
 
 
 def test_watch_opens_nothing_when_claude_code_never_connects(tmp_path, monkeypatch):
@@ -113,7 +188,7 @@ def test_watch_opens_nothing_when_claude_code_never_connects(tmp_path, monkeypat
     ticks = iter(range(5))
     opened = []
     assert remote.watch(12, tmp_path, [], time.time(), still_running=lambda: next(ticks) < 4,
-                        open_link=opened.append, sleep=lambda s: None) is None
+                        open_link=opens(opened), sleep=lambda s: None) is None
     assert opened == []
 
 
@@ -164,6 +239,7 @@ class FakeChat:
 class FakeHelper:
     def __init__(self, proc, folder, opened=None):
         self.proc, self.folder, self.opened, self.finished = proc, folder, opened, False
+        self.problem = None
 
     def finish(self):
         self.finished = True
@@ -242,7 +318,7 @@ def test_the_helper_thread_stops_when_asked_and_reports_the_link(tmp_path, monke
             return None  # Claude Code still runs; finish() must stop the helper anyway
     write_session(tmp_path / "cfg", 4321, bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ2")
     opened = []
-    monkeypatch.setattr(apps, "open_link", opened.append)
+    monkeypatch.setattr(apps, "open_link", opens(opened))
     h = remote.start_thread(Running(), tmp_path, [])
     deadline = time.monotonic() + 10
     while not opened and time.monotonic() < deadline:
@@ -287,3 +363,16 @@ def test_setup_remembers_where_claude_chats_open(env, capsys):
     assert "Claude chats also open in your web browser" not in capsys.readouterr().out
     assert cli.main(setup_args(tmp_path, conf, "--open-in", "app")) == 0  # a ChatGPT choice: Claude's stays
     assert state.load()["claude_in"] == "terminal"
+
+
+def test_a_plot_list_problem_is_told_after_the_chat(launch, monkeypatch, capsys):
+    tmp_path, seen, helpers, chats = launch
+    monkeypatch.setattr(remote, "unavailable", lambda exe: None)
+
+    def start(proc, folder, dirs):
+        helpers.append(FakeHelper(proc, folder, opened="https://claude.ai/code/session_x"))
+        helpers[-1].problem = "Full Fat could not update its list of the plot pictures"
+        return helpers[-1]
+    monkeypatch.setattr(remote, "start_thread", start)
+    assert cli.main(["launch", "--yes"]) == 0
+    assert "could not update its list" in " ".join(capsys.readouterr().out.split())

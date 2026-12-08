@@ -52,6 +52,13 @@
 - **Full Fat no longer waits for a JASP you cannot see.** A JASP that a testing tool starts on a hidden desktop
   (its processes carry `APPCHECK_SESSION`) was taken for your open JASP, so a chat waited for it to close and
   `doctor` said JASP was open. Full Fat now leaves such a JASP out (Linux).
+- **Plot pictures keep reaching the browser chat when their list can't be written.** One failed write of the
+  list of copied plots (a full disk, for example) quietly stopped the browser helper: no more plot copies, and
+  the browser might not open. Now the copies go on, the list is written again on the next try, and if it keeps
+  failing Full Fat tells you after the chat. Two browser chats in the same folder also no longer wipe each
+  other's entries in that list, so uninstall finds all the copies. A browser link the system could not open
+  no longer counts as opened, so a refused chat still starts again in the Terminal, and a link that opened
+  is no longer forgotten when the helper is slow to stop.
 
 ## 0.1.0 - 2026-11-23
 

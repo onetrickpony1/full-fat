@@ -101,24 +101,43 @@ def alive(pid: int) -> bool:
 
 def watch(pid: int, folder: Path, plot_dirs: list[Path], since: float, still_running=None,
           open_link=None, interval: float = 1.0, wait: float = WAIT_FOR_SESSION,
-          clock=time.monotonic, sleep=time.sleep) -> str | None:
+          clock=time.monotonic, sleep=time.sleep, state: dict | None = None) -> str | None:
     """Open the chat in the browser once Claude Code has it, and copy JASP's plots into the folder, until the
-    chat ends. Returns the link it opened, if any."""
+    chat ends. Returns the link it opened, if any. state, when given, is kept up to date while the chat runs:
+    "opening" is the link being handed to the system, "opened" the link once the system took it, and
+    "problem" a plain message when the plot copies can't be listed."""
+    state = {} if state is None else state
     still_running = still_running or (lambda: alive(pid))
     open_link = open_link or apps.open_link
     copier = plots.Copier(plot_dirs, folder)  # copies from earlier chats stay: they may link to them
-    opened = None
-    end_wait = clock() + wait
-    while still_running():
-        if opened is None and clock() < end_wait:
+
+    def tick() -> None:
+        if "opening" not in state and clock() < end_wait:
             url = session_url(pid, since)
             if url:
-                open_link(url)
-                opened = url
-        copier.sync()
+                state["opening"] = url  # tried once: a link the system refused is not tried again
+                if open_link(url):
+                    state["opened"] = url
+        try:
+            copier.sync()
+        finally:
+            if copier.problem:
+                state["problem"] = copier.problem
+
+    end_wait = clock() + wait
+    while still_running():
+        try:
+            tick()
+        except Exception:  # noqa: BLE001  # one bad tick must not stop the link or the plot copies
+            pass
         sleep(interval)
-    copier.sync()
-    return opened
+    try:
+        copier.sync()
+    except Exception:  # noqa: BLE001
+        pass
+    if copier.problem:
+        state["problem"] = copier.problem
+    return state.get("opened")
 
 
 QUICK_EXIT = 15  # seconds: a chat that ends with an error this soon was refused, not used
@@ -141,19 +160,31 @@ class Helper(threading.Thread):
         self.proc, self.folder, self.plot_dirs = proc, folder, plot_dirs
         self.since = time.time()
         self.stop = threading.Event()
-        self.opened: str | None = None
+        self.state: dict = {}  # filled by watch while the chat runs
+
+    @property
+    def opened(self) -> str | None:
+        return self.state.get("opened")
+
+    @property
+    def problem(self) -> str | None:
+        """A plain message for after the chat when the plot copies could not be listed."""
+        return self.state.get("problem")
 
     def run(self) -> None:
         try:
-            self.opened = watch(self.proc.pid, self.folder, self.plot_dirs, self.since,
-                                still_running=lambda: self.proc.poll() is None and not self.stop.is_set())
+            watch(self.proc.pid, self.folder, self.plot_dirs, self.since,
+                  still_running=lambda: self.proc.poll() is None and not self.stop.is_set(), state=self.state)
         except Exception:  # noqa: BLE001  # the helper must never fail into the chat
             pass
 
     def finish(self, timeout: float = 5) -> str | None:
-        """Stop the helper (after a last copy of the plots) and return the link it opened, if any."""
+        """Stop the helper (after a last copy of the plots) and return the link it opened, if any. A link
+        still being handed to the system when the wait runs out counts as opened: the system has it."""
         self.stop.set()
         self.join(timeout)
+        if self.opened is None and self.is_alive():
+            return self.state.get("opening")
         return self.opened
 
 

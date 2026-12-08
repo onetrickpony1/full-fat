@@ -530,6 +530,9 @@ def run_chat(app: apps.App, exe: str, folder: Path, plot_dirs: list[Path], brows
         if helper is None:
             return code
         opened = helper.finish()
+        if helper.problem:
+            ui.say("")
+            ui.problem(helper.problem)
         if not remote.refused(code, time.monotonic() - started, opened):
             return code
         ui.say("")

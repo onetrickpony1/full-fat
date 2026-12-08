@@ -11,6 +11,10 @@ Only Full Fat copies; the chat itself still can't write files. Never a symlink, 
 not copy. plots/.full-fat-plots.json lists the copies with their hashes, so `full-fat uninstall` deletes only
 those that are unchanged, as with the other files Full Fat writes. A new chat never deletes them: an earlier or
 still running chat may link to them. A copy that went missing is made again.
+
+Two chats can run at once in the same folder, each with its own Copier. So the index is read again before
+each change, and each Copier writes back only its own changes, under a lock file next to the index: neither
+drops the other's entries. A failed index write is tried again on the next sync; the copies made stay.
 """
 
 from __future__ import annotations
@@ -18,11 +22,19 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from pathlib import Path
 
 FOLDER = "plots"
 INDEX = ".full-fat-plots.json"
 MAX_BYTES = 50 * 1024 * 1024  # a plot is far smaller; anything bigger is not copied
+LOCK = INDEX + ".lock"
+LOCK_WAIT = 2.0  # seconds to wait for another chat's index write
+LOCK_STALE = 30.0  # seconds: a lock this old was left by a chat that stopped while writing
+SAVE_TRIES = 3  # index writes that fail in a row before the copier reports a problem
+SAVE_PROBLEM = ("Full Fat could not update its list of the plot pictures it copied into the plots folder "
+                "of the chat folder. The pictures are there, but `full-fat uninstall` may leave some of them "
+                "behind. Check that the disk is not full and that nothing else uses that folder.")
 
 
 def _sha(data: bytes) -> str:
@@ -58,6 +70,19 @@ class Copier:
         self.dest = self.folder / FOLDER
         self.seen: dict[Path, tuple[int, int]] = {}
         self.index = self._load()
+        self.changes: dict[str, str | None] = {}  # this copier's index changes not saved yet (None: removed)
+        self.failed = 0  # index writes that failed in a row
+        self.problem: str | None = None  # set once when the index keeps failing to save
+
+    def _refresh(self) -> None:
+        """The index as it is on disk now (another chat may have changed it), with this copier's changes."""
+        index = self._load()
+        for rel, sha in self.changes.items():
+            if sha is None:
+                index.pop(rel, None)
+            else:
+                index[rel] = sha
+        self.index = index
 
     def _load(self) -> dict[str, str]:
         try:
@@ -67,10 +92,50 @@ class Copier:
         return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)} \
             if isinstance(data, dict) else {}
 
+    def _lock(self) -> Path:
+        """Take the index lock: a new file, never through a link. Raises OSError when another chat holds it."""
+        lock = self.dest / LOCK
+        end = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                os.close(os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644))
+                return lock
+            except FileExistsError:
+                try:
+                    if time.time() - lock.lstat().st_mtime > LOCK_STALE:
+                        lock.unlink()
+                        continue
+                except FileNotFoundError:
+                    continue
+                if time.monotonic() > end:
+                    raise
+                time.sleep(0.02)
+
     def _save(self) -> None:
-        tmp = self.dest / (INDEX + ".tmp")
-        _write_new(tmp, (json.dumps(self.index, indent=1, sort_keys=True) + "\n").encode("utf-8"))
-        os.replace(tmp, self.dest / INDEX)
+        """Write this copier's changes into the index on disk, keeping the entries other chats wrote."""
+        lock = self._lock()
+        try:
+            self._refresh()
+            tmp = self.dest / (INDEX + ".tmp")
+            _write_new(tmp, (json.dumps(self.index, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+            os.replace(tmp, self.dest / INDEX)
+            self.changes.clear()
+        finally:
+            try:
+                lock.unlink()
+            except OSError:
+                pass
+
+    def _try_save(self) -> None:
+        """Save the index; on failure keep the changes for the next sync, and report it once if it keeps
+        failing."""
+        try:
+            self._save()
+            self.failed = 0
+        except OSError:
+            self.failed += 1
+            if self.failed >= SAVE_TRIES and self.problem is None:
+                self.problem = SAVE_PROBLEM
 
     def _safe_dest(self) -> bool:
         """plots/ is a real folder inside the chat folder (made if missing), not a link to somewhere else."""
@@ -82,6 +147,7 @@ class Copier:
     def sync(self) -> list[str]:
         """Copy new and changed plots. Returns the paths copied (relative to plots/, with /)."""
         copied: list[str] = []
+        self._refresh()  # another chat may have copied plots since: those are Full Fat's too
         for root in self.sources:
             if not root.is_dir():
                 continue
@@ -103,9 +169,15 @@ class Copier:
                         copied.append(rel)
                 except (OSError, ValueError):
                     continue
-        if copied:
-            self._save()
+        if self.changes and self._safe_dest_quiet():
+            self._try_save()
         return copied
+
+    def _safe_dest_quiet(self) -> bool:
+        try:
+            return self._safe_dest()
+        except OSError:
+            return False
 
     def _copy(self, src: Path, rel: str) -> bool:
         if not self._safe_dest():
@@ -124,7 +196,7 @@ class Copier:
         tmp = out.with_name(out.name + ".full-fat-tmp")
         _write_new(tmp, data)
         os.replace(tmp, out)
-        self.index[rel] = _sha(data)
+        self.index[rel] = self.changes[rel] = _sha(data)
         return True
 
     def _ours(self, rel: str) -> bool:
@@ -150,6 +222,7 @@ class Copier:
                     continue
             if not p.exists():
                 del self.index[rel]
+                self.changes[rel] = None
         if self.index:
             self._save()
         else:

@@ -188,7 +188,11 @@ What CI proves, and only this:
 - `plots/` (only while or after a browser chat): copies of JASP's plot PNGs, made by `plots.Copier` in the
   Remote Control helper (`remote.watch`), at their path below JASP's temp folder (`.../temp/4/resources/1/x.png`
   becomes `plots/4/resources/1/x.png`). `plots/.full-fat-plots.json` lists them with hashes. Never a symlink,
-  never over a file Full Fat didn't copy, never through a linked subfolder or temp file. A chat start never deletes copies (an earlier or running chat may link to them); uninstall deletes the unchanged ones. A copy that is gone is made again (the copier checks the copy, not only what it saw). Checked
+  never over a file Full Fat didn't copy, never through a linked subfolder or temp file. A chat start never deletes copies (an earlier or running chat may link to them); uninstall deletes the unchanged ones. A copy that is gone is made again (the copier checks the copy, not only what it saw).
+  Two chats may copy at once: each sync re-reads the index, and each save takes `plots/.full-fat-plots.json.lock`
+  (a new file, `O_EXCL`, cleared after 30 s), re-reads the index and writes back only that copier's changes,
+  so neither chat drops the other's entries. A failed index write keeps the changes for the next sync; after
+  three in a row `Copier.problem` holds a plain message that `cli.run_chat` shows after the chat. Checked
   in claude.ai/code on 2026-11-23: a link to a real file in the folder opens (relative or absolute path); JASP's
   own path shows "Couldn't load this file"; a symlink in the folder does nothing, and Read asks for it as
   outside the folder. So copy, don't link, and don't widen Claude's write access. `templates/environment.md`
@@ -226,6 +230,10 @@ false.
   opens `https://claude.ai/code/<id>` with the system's opener, until Claude Code ends. That file is Claude
   Code's internal record: if it changes, nothing opens and the Terminal text says where to look. Reading
   Claude's printed link instead would need a pty proxy between Claude Code and the Terminal.
+- The helper shares its progress in `Helper.state`: "opened" is set as soon as the system takes the link
+  (`apps.open_link` True; a False is not retried and does not count), so `finish()` knows it even when the
+  thread is still busy. A link still being handed over when `finish()` stops waiting counts as opened. An
+  error in one tick is caught and the helper keeps going.
 - Full Fat waits instead of exec'ing so it can catch a refused Remote Control (Team, Enterprise and Education
   admins can switch it off; only Max was tried): a non-zero exit within `remote.QUICK_EXIT` seconds, not a
   Ctrl+C code, with nothing opened (`remote.refused`), stops the helper and starts the chat again without

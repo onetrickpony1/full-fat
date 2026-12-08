@@ -159,3 +159,84 @@ def test_the_browser_helper_copies_plots_while_the_chat_runs(tmp_path, monkeypat
     remote.watch(1, folder, [temp], 0, still_running=running, open_link=lambda u: None, sleep=lambda s: None)
     assert (folder / "plots" / "resources" / "7" / "_1.png").is_file()
     assert (folder / "plots" / "resources" / "3" / "_5.png").is_file()
+
+
+def test_two_chats_keep_each_others_index_entries(tmp_path):
+    temp, folder = jasp_temp(tmp_path)
+    other = tmp_path / "JASP2" / "temp"
+    (other / "2").mkdir(parents=True)
+    (other / "2" / "b.png").write_bytes(PNG + b"b")
+    a = plots.Copier([temp], folder)  # two chats in the same folder, started together
+    b = plots.Copier([other, temp], folder)
+    assert a.sync() == ["resources/3/_5.png"]
+    assert sorted(b.sync()) == ["2/b.png", "resources/3/_5.png"]  # A's copy is Full Fat's: B may redo it
+    (temp / "resources" / "4").mkdir()
+    (temp / "resources" / "4" / "_1.png").write_bytes(PNG + b"4")
+    assert a.sync() == ["resources/4/_1.png"]
+    index = json.loads((folder / "plots" / plots.INDEX).read_text())
+    assert sorted(index) == ["2/b.png", "resources/3/_5.png", "resources/4/_1.png"]
+    (temp / "resources" / "4" / "_1.png").write_bytes(PNG + b"44")  # JASP redraws A's newest plot
+    os.utime(temp / "resources" / "4" / "_1.png", ns=(1, 1))
+    assert b.sync() == ["resources/4/_1.png"]  # B updates the copy A made
+    assert sorted(p.relative_to(folder / "plots").as_posix() for p in plots.copies(folder)) == \
+        [plots.INDEX, "2/b.png", "resources/3/_5.png", "resources/4/_1.png"]
+    assert not (folder / "plots" / plots.LOCK).exists()
+
+
+def test_a_failed_index_write_is_tried_again(tmp_path):
+    temp, folder = jasp_temp(tmp_path)
+    blocker = folder / "plots" / (plots.INDEX + ".tmp")
+    blocker.mkdir(parents=True)  # something that is not a file where the index is written first
+    c = plots.Copier([temp], folder)
+    assert c.sync() == ["resources/3/_5.png"]  # the copy is made, the index write fails quietly
+    assert not (folder / "plots" / plots.INDEX).exists() and c.problem is None
+    blocker.rmdir()
+    assert c.sync() == []
+    assert list(json.loads((folder / "plots" / plots.INDEX).read_text())) == ["resources/3/_5.png"]
+    assert c.problem is None
+
+
+def test_an_index_that_keeps_failing_is_reported_once(tmp_path):
+    temp, folder = jasp_temp(tmp_path)
+    (folder / "plots" / (plots.INDEX + ".tmp")).mkdir(parents=True)
+    c = plots.Copier([temp], folder)
+    for _ in range(plots.SAVE_TRIES - 1):
+        c.sync()
+    assert c.problem is None
+    c.sync()
+    assert "could not update its list" in c.problem and "uninstall" in c.problem
+
+
+def test_the_index_waits_for_another_chats_lock_and_clears_a_stale_one(tmp_path, monkeypatch):
+    temp, folder = jasp_temp(tmp_path)
+    monkeypatch.setattr(plots, "LOCK_WAIT", 0.05)
+    lock = folder / "plots" / plots.LOCK
+    lock.parent.mkdir()
+    lock.write_text("")  # another chat is writing the index
+    c = plots.Copier([temp], folder)
+    assert c.sync() == ["resources/3/_5.png"]
+    assert not (folder / "plots" / plots.INDEX).exists() and lock.exists()  # not written over its lock
+    os.utime(lock, (1, 1))  # that chat stopped while writing long ago
+    c.sync()
+    assert list(json.loads((folder / "plots" / plots.INDEX).read_text())) == ["resources/3/_5.png"]
+    assert not lock.exists()
+
+
+def test_the_browser_link_opens_even_when_the_index_cannot_be_written(tmp_path, monkeypatch):
+    from full_fat import remote  # noqa: PLC0415
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
+    temp, folder = jasp_temp(tmp_path)
+    (folder / "plots" / (plots.INDEX + ".tmp")).mkdir(parents=True)
+    ticks = iter(range(5))
+
+    def running():
+        n = next(ticks)
+        if n == 2:  # Remote Control connects after the first copies
+            (tmp_path / "cfg" / "sessions").mkdir(parents=True)
+            (tmp_path / "cfg" / "sessions" / "1.json").write_text(
+                json.dumps({"pid": 1, "bridgeSessionId": "session_01GJRQ6enC4B5E8duDNG3uJ2"}))
+        return n < 4
+    opened, state = [], {}
+    assert remote.watch(1, folder, [temp], 0, still_running=running, open_link=lambda u: opened.append(u) or True,
+                        sleep=lambda s: None, state=state) == "https://claude.ai/code/session_01GJRQ6enC4B5E8duDNG3uJ2"
+    assert opened and "could not update its list" in state["problem"]
