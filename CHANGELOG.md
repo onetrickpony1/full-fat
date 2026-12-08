@@ -112,7 +112,8 @@
 - **Uninstall removes Codex's trust entry for every chat folder.** After setup with a second chat folder
   (`--dir`), uninstall removed only the last folder's entry from Codex's settings, and when you had no Codex
   settings before, it left an empty settings file. It now removes the entry for each folder Full Fat trusted,
-  and deletes the settings file it made if nothing else is in it.
+  and deletes the settings file and Codex folder it made if nothing else is in them. It also tells you that
+  the files in earlier chat folders are left as they are.
 
 ## 0.1.0 - 2026-11-23
 

@@ -577,23 +577,50 @@ def test_uninstall_keeps_the_users_own_settings_entries(env, capsys):
         capsys.readouterr().out.split())
 
 
-def test_uninstall_removes_the_trust_entries_for_every_chat_folder(env, monkeypatch):
-    # Codex had no settings file before Full Fat: uninstall leaves none, also after setup moved folders
-    tmp_path, conf = env
+def codex_setup_args(tmp_path, conf, monkeypatch):
     codex = tmp_path / "bin" / "codex"
     codex.write_text("")
     monkeypatch.setenv("FULL_FAT_CODEX", str(codex))
     monkeypatch.setattr(apps, "codex_folder_problem", lambda exe, folder: None)
-    cfg = apps.codex_home() / "config.toml"
     args = [a for a in setup_args(tmp_path, conf) if a != "claude"]
     args[args.index("--app") + 1:args.index("--app") + 1] = ["codex"]
+    return args
+
+
+def test_uninstall_removes_the_trust_entries_for_every_chat_folder(env, monkeypatch, capsys):
+    # Codex had no settings file or folder before Full Fat: uninstall leaves none, also after setup moved folders
+    tmp_path, conf = env
+    cfg = apps.codex_home() / "config.toml"
+    args = codex_setup_args(tmp_path, conf, monkeypatch)
     assert cli.main(args) == 0
     second = list(args)
     second[second.index("--dir") + 1] = str(tmp_path / "ws2")
     assert cli.main(second) == 0
     assert str(tmp_path / "ws") in cfg.read_text() and str(tmp_path / "ws2") in cfg.read_text()
+    capsys.readouterr()
     assert cli.main(["uninstall", "--yes"]) == 0
-    assert not cfg.exists()
+    assert not cfg.exists() and not apps.codex_home().exists()
+    out = " ".join(capsys.readouterr().out.split())
+    assert f"Full Fat's files in earlier chat folders are left as they are: {tmp_path / 'ws'}" in out
+    assert (tmp_path / "ws" / "AGENTS.md").exists() and not (tmp_path / "ws2").exists()
+
+
+def test_uninstall_keeps_a_codex_settings_file_the_user_made(env, monkeypatch):
+    tmp_path, conf = env
+    cfg = apps.codex_home() / "config.toml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("")  # the user's own, empty
+    assert cli.main(codex_setup_args(tmp_path, conf, monkeypatch)) == 0
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert cfg.exists() and cfg.read_text() == ""
+
+
+def test_uninstall_keeps_a_codex_folder_that_is_not_empty(env, monkeypatch):
+    tmp_path, conf = env
+    assert cli.main(codex_setup_args(tmp_path, conf, monkeypatch)) == 0
+    (apps.codex_home() / "history.jsonl").write_text("{}\n")  # Codex wrote something since
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not (apps.codex_home() / "config.toml").exists() and (apps.codex_home() / "history.jsonl").exists()
 
 
 def test_uninstall_reads_an_older_single_trust_entry(env):

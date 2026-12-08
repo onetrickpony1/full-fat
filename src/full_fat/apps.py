@@ -293,16 +293,45 @@ def untrust_codex_folder(folder: str) -> str:
     return "removed"
 
 
-def remove_empty_codex_config() -> bool:
-    """Delete ~/.codex/config.toml if it holds nothing (only for a file Full Fat made: the caller checks)."""
-    cfg = codex_home() / "config.toml"
+def _only_trust_blocks(path: Path, folders: list[str]) -> bool:
+    """The file holds nothing but Full Fat's trust blocks for these folders (or nothing at all)."""
     try:
-        if cfg.is_symlink() or not cfg.is_file() or read_keep(cfg).strip():
+        if path.is_symlink() or not path.is_file():
             return False
+        text = read_keep(path)
+    except (OSError, UnicodeDecodeError):
+        return False
+    for f in folders:
+        text = text.replace(trust_block(f, _newline(text)), "")
+    return not text.strip()
+
+
+def remove_empty_codex_config(folders: list[str] = (), home_too: bool = False) -> bool:
+    """Delete ~/.codex/config.toml if it holds nothing (only for a file Full Fat made: the caller checks), and
+    the backup setup made of it if that holds only Full Fat's trust blocks for these folders (setup made it from
+    its own file, when a second chat folder was trusted). With home_too the Codex folder as well if that is empty
+    then (Full Fat made it too)."""
+    cfg = codex_home() / "config.toml"
+    if not _only_trust_blocks(cfg, []):
+        return False
+    try:
         cfg.unlink()
-        return True
     except OSError:
         return False
+    backup = cfg.with_name("config.toml.before-full-fat")
+    if _only_trust_blocks(backup, list(folders)):
+        try:
+            backup.unlink()
+        except OSError:
+            pass
+    if home_too:
+        try:
+            home = codex_home()
+            if not home.is_symlink() and not any(home.iterdir()):
+                home.rmdir()
+        except OSError:
+            pass
+    return True
 
 
 def _without(data: dict, folder: str) -> dict:

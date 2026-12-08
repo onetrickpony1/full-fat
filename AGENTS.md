@@ -51,7 +51,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   entries. Uninstall removes exactly the blocks Full Fat appended and restores the file (a blank last line may be
   lost): state key `codex_trust_added` lists every folder it trusted (Full Fat 0.1.0 stored one string, read as a
   list of one). When setup made `config.toml` itself (`codex_config_made`), uninstall deletes it if nothing is
-  left in it. Claude Code has no supported trust setting, so don't edit `~/.claude.json`.
+  left in it, and the `config.toml.before-full-fat` backup setup made of it if that holds only Full Fat's own
+  trust blocks; when setup made `~/.codex` too (`codex_home_made`), that goes if it is empty then. Uninstall
+  only cleans the chat folder in state `dir`; earlier folders from the trust list are named as left alone. Claude Code has no supported trust setting, so don't edit `~/.claude.json`.
 - **The chat folder's name has a space** (`Full Fat`). Quote it in every script and command, and wrap paths in
   `ui.keep()` in messages, or the line wrapping splits them.
 - **Launchers are only removed or replaced if the state key `launchers` records them** and they still hold
