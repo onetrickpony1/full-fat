@@ -892,3 +892,30 @@ def test_a_version_found_by_an_older_full_fat_does_not_stick_after_a_downgrade(e
     assert cli.main([a for a in setup_args(tmp_path, conf) if a not in ("--jasp-version", "0.98.1")]) == 0
     assert state.load()["jasp_version_set"] is None
     assert "earlier" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------- Codex's own settings file
+
+def no_config_word(out):
+    return "config" not in out.lower().replace("configur", "")
+
+
+def test_setup_says_how_to_undo_codex_distrust_and_is_not_done(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    folder = (tmp_path / "ws").absolute()
+    cfg = tmp_path / "codex-home" / "config.toml"
+    cfg.parent.mkdir()
+    text = f"[projects.{apps._toml_key(str(folder))}]\ntrust_level = \"untrusted\"\n"
+    cfg.write_text(text)
+    monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
+    assert cli.main(app_setup_args(tmp_path, conf)) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Codex was told not to trust the chat folder" in out and '"trusted"' in out
+    assert "choose yes" not in out and "Almost done" in out and no_config_word(out)
+    assert cfg.read_text() == text  # never changed
+    monkeypatch.setattr(jasp, "ping", lambda h, p, timeout=3: False)
+    pretend_uv_is_installed(monkeypatch)
+    assert cli.main(["doctor"]) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Codex was told not to trust the chat folder" in out and no_config_word(out)
+

@@ -49,7 +49,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   entry for that folder, the file is UTF-8 (a leading BOM is kept) and parses, `projects` is a table of tables and
   the new text parses too. Any other shape, a trust level that is not "trusted" or "untrusted", or a file that
   can't be written is left untouched (`skipped`, with a plain message), never a crash. Never touch other
-  entries. Uninstall removes exactly the blocks Full Fat appended and restores the file (a blank last line may be
+  entries. An existing `"untrusted"` entry is the user's and is never changed either: Codex then skips the
+  folder's settings without asking again, so setup ends "Almost done" (exit 1) and setup and `doctor` say how
+  to change it (`cli.codex_distrusts`). Uninstall removes exactly the blocks Full Fat appended and restores the file (a blank last line may be
   lost): state key `codex_trust_added` lists every folder it trusted (Full Fat 0.1.0 stored one string, read as a
   list of one). When setup made `config.toml` itself (`codex_config_made`), uninstall deletes it if nothing is
   left in it, and the `config.toml.before-full-fat` backup setup made of it if that holds only Full Fat's own

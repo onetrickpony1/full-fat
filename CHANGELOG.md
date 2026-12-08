@@ -28,6 +28,10 @@
 - **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
   other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
   the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **Setup tells you when Codex was told not to trust the chat folder.** If your Codex settings marked the chat
+  folder as untrusted, setup said to choose yes when Codex asks, but Codex never asks again and ignored the
+  folder's settings, so ChatGPT chats had no JASP tools. Setup and `full-fat doctor` now say what happened and
+  which word to change, and setup no longer reports that it is done.
 - **The chat keeps the model and effort you chose.** The Full Fat icon started Claude Code on Opus at high effort
   although you had chosen a model with `ANTHROPIC_MODEL` or `ANTHROPIC_DEFAULT_MODEL`, an effort with `/effort`
   or `CLAUDE_CODE_EFFORT_LEVEL`, or a model in a settings file that starts with a byte order mark. Codex got its

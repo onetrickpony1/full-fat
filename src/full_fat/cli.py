@@ -226,6 +226,24 @@ def codex_reads_folder(exe: str, folder: Path, ui: UI) -> bool:
     return False
 
 
+def codex_distrusts(folder: Path) -> bool:
+    """Does the user's Codex settings file mark the chat folder as untrusted? Codex then skips the folder's own
+    settings (the JASP connector, the read-only sandbox) and doesn't ask about the folder again."""
+    try:
+        text = apps.read_keep(apps.codex_home() / "config.toml")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return apps.codex_trust_state(text, str(folder)) == "untrusted"
+
+
+DISTRUST = "Codex was told not to trust the chat folder, so it ignores the folder's settings and has no JASP tools."
+
+
+def distrust_fix(folder: Path) -> str:
+    return (f'open Codex\'s own settings file in {keep(apps.codex_home())}, find the lines for {keep(folder)} and '
+            'change "untrusted" to "trusted"')
+
+
 def remove_launcher(recorded: str, ui: UI) -> bool:
     """Remove an icon that Full Fat's state records. False means it is still there to remove another time."""
     try:
@@ -321,10 +339,12 @@ def cmd_setup(a, ui: UI) -> int:
             ui.ok("Codex trusts the chat folder, so it uses the folder's settings.")
         elif r == "already":
             ui.ok("Codex already trusts the chat folder.")
-        elif r == "skipped":
-            ui.say("  Full Fat could not safely change Codex's settings file, so it left it alone.")
-            ui.say("  When Codex asks whether you trust this folder, choose yes.")
+        elif r == "untrusted":  # Codex won't ask again, and Full Fat never changes the user's own entry
+            ui.problem(DISTRUST)
+            ui.say(f"  To change that, {distrust_fix(folder)}. Then run Full Fat setup again.")
+            connector_ok = False
         else:
+            ui.say("  Full Fat could not safely change Codex's settings file, so it left it alone.")
             ui.say("  When Codex asks whether you trust this folder, choose yes.")
 
     if exes.get("codex") not in (None, "app") and not codex_reads_folder(exes["codex"], folder, ui):
@@ -737,6 +757,8 @@ def cmd_doctor(a, ui: UI) -> int:
         ui.say("  JASP is not open (that is fine: the Full Fat icon opens it).")
     for k in st.get("apps") or ["claude"]:
         app = apps.APPS[k]
+        if k == "codex" and codex_distrusts(folder):
+            bad(DISTRUST, f"{distrust_fix(folder)}, then run full-fat setup again")
         if k == "codex" and st.get("chatgpt_in") == "app":
             if apps.desktop_app_found():
                 ui.ok("The ChatGPT app is installed (ChatGPT chats open there).")
