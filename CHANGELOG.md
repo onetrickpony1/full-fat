@@ -160,6 +160,12 @@
 - **The Windows icon works for chat folders with % in their name or a backslash at the end.** The icon's script
   had the folder in its text, where Command Prompt read `%NAME%` as a variable. The icon no longer holds the
   folder: Full Fat opens the one setup made.
+- **Setup no longer crashes on Windows when an error message names a folder with accented letters.** When the
+  Desktop shortcut could not be saved (for example because Windows' folder protection blocked it) and your user
+  folder had a letter such as ü in its name, Python could not read PowerShell's error text and setup stopped
+  with a traceback before recording the files it had made. Full Fat now only looks at whether the step worked,
+  and puts the plain `Full Fat.cmd` on the Desktop instead. The same kind of text from other programs (such as
+  Windows' process list) no longer stops Full Fat either.
 - **Setup no longer writes over your own "Full Fat" icon.** A file you made at the name Full Fat uses for its
   icon (on the Desktop or in the applications menu) was replaced, and uninstall later deleted it. If that name
   was a link, the file it pointed to was overwritten. Full Fat now replaces only an icon it made and recorded,

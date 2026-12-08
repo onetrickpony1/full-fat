@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 from full_fat import jasp
@@ -138,3 +139,9 @@ def test_msi_without_its_program_still_uses_its_own_settings(tmp_path):
     j = jasp.detect_windows({"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)}, reg=reg, home=tmp_path)
     assert j.flavour == "msi" and j.open_cmd is None
     assert j.write_store().path == tmp_path / "JASP" / "JASP.ini"
+
+
+def test_program_text_that_cant_be_decoded_is_no_crash():
+    """tasklist writes process names in the console's code page; a byte Python can't decode must not crash."""
+    r = jasp.run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'M\\x81ller.exe\\n')"])
+    assert r is not None and r.returncode == 0 and r.stdout.startswith("M")

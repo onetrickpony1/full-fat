@@ -422,3 +422,20 @@ def test_remove_leaves_a_link_alone(tmp_path):
     link.symlink_to(ours)
     assert not launcher.remove(link) and link.is_symlink() and ours.exists()
     assert not launcher.remove(tmp_path / "gone.desktop")
+
+
+def test_a_shortcut_error_with_an_accented_path_is_no_crash(tmp_path, monkeypatch):
+    """Windows PowerShell 5.1 writes its errors in the OEM code page (cp850: u-umlaut is 0x81), which the ANSI
+    code page (cp1252) can't decode. Only the exit code matters, so nothing may be decoded."""
+    def run(cmd, **kw):
+        out = "C:\\Users\\M\u00fcller\\Desktop\\Full Fat.lnk: access denied".encode("cp850")
+        if kw.get("text") or kw.get("encoding") or kw.get("universal_newlines"):
+            out.decode("cp1252")  # what Python does on such a Windows PC: raises UnicodeDecodeError
+        return subprocess.CompletedProcess(cmd, 1, out, out)
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+    assert launcher.make_shortcut(tmp_path / "Full Fat.lnk", ["full-fat.exe"], tmp_path / "full-fat.ico") is False
+
+    def broken(cmd, **kw):
+        raise UnicodeDecodeError("charmap", b"\x81", 0, 1, "undefined")
+    monkeypatch.setattr(launcher.subprocess, "run", broken)
+    assert launcher.make_shortcut(tmp_path / "Full Fat.lnk", ["full-fat.exe"], tmp_path / "full-fat.ico") is False

@@ -95,7 +95,7 @@ def install(app: App) -> bool:
 
 def signed_in(app: App, exe: str) -> bool | None:
     try:
-        r = subprocess.run([exe, *app.status], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([exe, *app.status], capture_output=True, text=True, errors="replace", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.returncode == 0
@@ -596,7 +596,7 @@ def _mac_handler() -> bool:
               '$.NSURL.URLWithString("codex://threads/new")); u.isNil() ? "" : u.path.js')
     try:
         r = subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, text=True,
-                           timeout=10)
+                           errors="replace", timeout=10)
     except (OSError, subprocess.SubprocessError):
         return False
     return r.returncode == 0 and r.stdout.strip().endswith(".app")
@@ -605,7 +605,7 @@ def _mac_handler() -> bool:
 def _linux_handler() -> bool:
     try:
         r = subprocess.run(["xdg-mime", "query", "default", "x-scheme-handler/codex"], capture_output=True,
-                           text=True, timeout=10)
+                           text=True, errors="replace", timeout=10)
     except (OSError, subprocess.SubprocessError):
         return False
     return r.returncode == 0 and bool(r.stdout.strip())

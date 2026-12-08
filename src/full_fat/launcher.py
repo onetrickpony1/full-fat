@@ -85,7 +85,8 @@ def desktop_dir() -> Path:
         return home / "Desktop"
     if sys.platform != "darwin":
         try:
-            r = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True, timeout=5)
+            r = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True,
+                               errors="replace", timeout=5)
             if r.returncode == 0 and r.stdout.strip() and Path(r.stdout.strip()) != home:
                 return Path(r.stdout.strip())
         except (OSError, subprocess.SubprocessError):
@@ -306,7 +307,7 @@ def set_mac_icon(path: Path) -> bool:
     try:
         with resources.as_file(resources.files("full_fat").joinpath("icons", "full-fat.icns")) as icns:
             r = subprocess.run(["osascript", "-l", "JavaScript", "-e", mac_icon_script(), str(icns), str(path)],
-                               capture_output=True, text=True, timeout=30)
+                               capture_output=True, text=True, errors="replace", timeout=30)
     except (OSError, subprocess.SubprocessError):
         return False
     return r.returncode == 0 and r.stdout.strip() == "true"
@@ -329,11 +330,14 @@ def shortcut_env(lnk: Path, cmd: list[str], icon: Path) -> dict[str, str]:
 
 
 def make_shortcut(lnk: Path, cmd: list[str], icon: Path) -> bool:
+    """Only the exit code counts, so PowerShell's text is never decoded: Windows PowerShell writes its errors in
+    the console's code page, which isn't the one Python would decode them with (a path with ü in an error
+    made that fail)."""
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                             "-Command", SHORTCUT_PS], env=dict(os.environ, **shortcut_env(lnk, cmd, icon)),
-                           capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
+                           capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError, ValueError):
         return False
     return r.returncode == 0 and lnk.is_file()
 

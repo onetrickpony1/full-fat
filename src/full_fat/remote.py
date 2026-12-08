@@ -56,7 +56,8 @@ def unavailable(exe: str) -> str | None:
     if any(os.environ.get(k) for k in NOT_ACCOUNT_ENV):
         return "account"
     try:
-        r = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([exe, "auth", "status"], capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=60)
         info = json.loads(r.stdout) if r.returncode == 0 else {}
     except (OSError, subprocess.SubprocessError, ValueError):
         info = {}
@@ -64,7 +65,7 @@ def unavailable(exe: str) -> str | None:
             info.get("apiProvider", "firstParty") != "firstParty":
         return "account"
     try:
-        r = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([exe, "--help"], capture_output=True, encoding="utf-8", errors="replace", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return "old"
     return None if "--remote-control" in (r.stdout or "") + (r.stderr or "") else "old"

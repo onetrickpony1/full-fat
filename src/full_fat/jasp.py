@@ -83,7 +83,9 @@ def run(cmd: list[str], timeout: float = 20) -> subprocess.CompletedProcess | No
         env = {k: v for k, v in os.environ.items() if k != "LANGUAGE"}
         env["LC_ALL"] = "C"
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        # errors="replace": Windows programs such as tasklist write in the console's code page, which can hold
+        # bytes Python's default (the ANSI code page) can't decode
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
     except (OSError, subprocess.SubprocessError):
         return None
 
