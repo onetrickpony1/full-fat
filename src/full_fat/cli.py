@@ -309,7 +309,7 @@ def cmd_setup(a, ui: UI) -> int:
             ui.say(f"  There is already a file {keep(x)} that Full Fat did not make, so Full Fat left it alone.")
         for x in launchers:
             if not launcher.is_icon_file(x) and Path(x).parent != state.config_dir():
-                ui.ok(f'"{launcher.NAME}" icon: {keep(x)}')
+                ui.ok(f'"{launcher.label(x)}" icon: {keep(x)}')
 
     old_launchers = [x for x in st.get("launchers", []) if x not in launchers]
     if launchers:  # new icons were written, so they replace the ones recorded earlier
@@ -325,8 +325,14 @@ def cmd_setup(a, ui: UI) -> int:
         return 1
     ui.heading("Done" if connector_ok else "Almost done")
     ui.say("To chat about your JASP work:")
-    if launchers:
-        ui.say(f'  Double-click "{launcher.NAME}" {icon_place}.')
+    clickable = [x for x in launchers if not launcher.is_icon_file(x) and Path(x).parent != state.config_dir()]
+    menu = next((x for x in clickable if launcher.in_apps_menu(x)), None)
+    shown = next((x for x in clickable if not launcher.in_apps_menu(x)), None)
+    if shown:
+        ui.say(f'  Double-click "{launcher.label(shown)}" {icon_place}'
+               + (f', or find "{launcher.label(menu)}" in your apps menu.' if menu else "."))
+    elif menu:
+        ui.say(f'  Open "{launcher.label(menu)}" from your apps menu.')
     else:
         ui.say("  Open a new Terminal window and type: full-fat launch")
         ui.say(f"  (or, in this window: {keep(launcher.shell_command(launcher.full_fat_command() + ['launch']))})")

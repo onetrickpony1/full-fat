@@ -139,10 +139,26 @@ def desktop_exec(args: list[str]) -> str:
     return _desktop_string(" ".join(_desktop_quote(c) for c in args)).replace("%", "%%")
 
 
-def linux_entry(cmd: list[str], folder: Path, icon: str = LINUX_ICON) -> str:
+def label(path: str | Path) -> str:
+    """The name a launcher shows: its file name, or "Full Fat 2" for the menu entry full-fat-2.desktop. Desktop
+    entries show it as Name=, so two of them never share a label."""
+    stem = Path(path).stem
+    return NAME + stem[len("full-fat"):].replace("-", " ") if stem.startswith("full-fat") else stem
+
+
+def data_home() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+
+
+def in_apps_menu(path: str | Path) -> bool:
+    """Is this the Linux applications menu entry (as opposed to a file on the Desktop)?"""
+    return Path(path).suffix == ".desktop" and Path(path).parent == data_home() / "applications"
+
+
+def linux_entry(cmd: list[str], folder: Path, icon: str = LINUX_ICON, name: str = NAME) -> str:
     return ("[Desktop Entry]\n"
             "Type=Application\n"
-            f"Name={NAME}\n"
+            f"Name={_desktop_string(name)}\n"
             "Comment=Chat about what is open in JASP (Full Fat)\n"
             f"Exec={desktop_exec(cmd + ['launch', '--dir', str(folder)])}\n"
             f"Path={_desktop_string(str(folder))}\n"
@@ -305,24 +321,23 @@ def create(folder: Path, desktop: Path | None = None, recorded: Iterable[str | P
             made.append(p)
             set_mac_icon(p)
     else:
-        data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+        share = data_home()
         icon = LINUX_ICON
         icons: list[Path] = []
         try:
-            linux_icons(data_home, icons)
+            linux_icons(share, icons)
             icon = str(icons[ICON_SIZES.index(256)])
         except OSError:
             pass  # the sizes written so far are still recorded below, so uninstall removes them
         try:
-            text = linux_entry(cmd, folder, icon)
-            apps = data_home / "applications"
+            apps = share / "applications"
             for p in (desktop / f"{NAME}.desktop", apps / "full-fat.desktop"):
                 if p.parent == desktop and not desktop.is_dir():
                     continue
                 p = _free_path(p, rec, left)
                 if p is None:
                     continue
-                _write_file(p, text.encode("utf-8"), executable=True)
+                _write_file(p, linux_entry(cmd, folder, icon, label(p)).encode("utf-8"), executable=True)
                 made.append(p)
                 try:  # GNOME asks before running untrusted desktop files
                     subprocess.run(["gio", "set", str(p), "metadata::trusted", "true"],

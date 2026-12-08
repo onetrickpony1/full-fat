@@ -160,6 +160,24 @@ def test_setup_leaves_a_users_own_full_fat_icon(home, capsys):
     assert theirs.read_text() == "[Desktop Entry]\nName=My own thing\n"
     out = capsys.readouterr().out
     assert str(theirs) in out and "left it alone" in out
+    assert 'Double-click "Full Fat 2" on your Desktop, or find "Full Fat" in your apps menu.' in out
+    assert "\nName=Full Fat 2\n" in (h / "Desktop" / "Full Fat 2.desktop").read_text()
     assert state.load()["launchers"][0] == str(h / "Desktop" / "Full Fat 2.desktop")
     assert cli.main(["uninstall", "--yes"]) == 0
     assert theirs.exists() and not (h / "Desktop" / "Full Fat 2.desktop").exists()
+
+
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="the Linux launcher")
+def test_setup_without_a_desktop_points_to_the_apps_menu(home, capsys):
+    h, args = home
+    (h / "Desktop").rmdir()
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert 'Open "Full Fat" from your apps menu.' in out and "on your Desktop" not in out
+
+
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="the Linux launcher")
+def test_setup_names_the_default_icon_and_the_menu(home, capsys):
+    h, args = home
+    assert cli.main(args) == 0
+    assert 'Double-click "Full Fat" on your Desktop, or find "Full Fat" in your apps menu.' in capsys.readouterr().out

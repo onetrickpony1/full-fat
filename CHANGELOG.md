@@ -84,6 +84,10 @@
 - **The Linux icon works for chat folders with unusual names.** With `"`, `$` or a backtick in the folder's
   name, the desktop refused to open the icon. With `%` it opened the wrong folder, and with a backslash the
   chat could not start in the folder. The icon now follows the desktop entry rules for every name.
+- **Setup names the icon to double-click, and where it is.** It always said to double-click "Full Fat" on your
+  Desktop, also when the icon was called "Full Fat 2" or when there was no Desktop folder and the icon was only
+  in the apps menu. It now gives the icon's real name and place, and on Linux also points to the apps menu. A
+  second Linux icon now shows its own name ("Full Fat 2"), so two icons no longer share a label.
 
 ## 0.1.0 - 2026-11-23
 

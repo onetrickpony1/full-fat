@@ -340,3 +340,8 @@ def test_desktop_entry_starts_in_the_folder_with_glib(tmp_path, name):
             break
         time.sleep(0.1)
     assert json.loads(seen.read_text()) == [str(folder), "launch", "--dir", str(folder)]
+
+
+def test_a_launcher_is_labelled_by_its_name():
+    assert launcher.label("/d/Full Fat 2.lnk") == "Full Fat 2" and launcher.label("/d/Full Fat.command") == "Full Fat"
+    assert launcher.label("/a/full-fat.desktop") == "Full Fat" and launcher.label("/a/full-fat-3.desktop") == "Full Fat 3"
