@@ -658,3 +658,16 @@ def test_doctor_offline_with_a_fallback_folder_explains_the_failure(env, monkeyp
     out = capsys.readouterr().out
     after = out.split("The link between the chat and JASP does not start.")[1].splitlines()[1]
     assert "Check the internet connection" in after and "run full-fat setup again" not in after
+
+
+def test_app_opened_ends_quietly_on_ctrl_c_or_closed_input():
+    def ctrl_c(prompt):
+        raise KeyboardInterrupt
+
+    def closed(prompt):
+        raise EOFError
+
+    for inp in (ctrl_c, closed):
+        out = []
+        assert cli.app_opened(UI(inp=inp, out=out.append)) == 0
+        assert not any("Stopped" in line for line in out)

@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Fixes
+- **Closing the window with Ctrl+C after the ChatGPT app opens no longer says "Stopped".** The message suggested
+  that something had gone wrong and that you should start again, and the exit code made Windows add a second
+  "press any key". Ctrl+C, or closed input, at "Press Enter to close this window" now ends quietly.
 - **The Linux install line has an alternative for computers without `curl`.** Debian ships `wget` but not `curl`, so
   the README's line ended in "command not found". The README now also gives the `wget` line.
 - **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but

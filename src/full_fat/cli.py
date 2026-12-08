@@ -610,7 +610,10 @@ def app_opened(ui: UI) -> int:
     for line in APP_NOTES[1:]:
         ui.say("  " + line)
     if not ui.yes:
-        ui.enter("Press Enter to close this window.")
+        try:
+            ui.enter("Press Enter to close this window.")
+        except (KeyboardInterrupt, EOFError):
+            print()  # Ctrl+C here is just closing the window: nothing was stopped
     return 0
 
 
