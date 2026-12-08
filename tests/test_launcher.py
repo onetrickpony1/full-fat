@@ -73,14 +73,42 @@ def test_linux_launchers_show_the_carton(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="the Linux launcher")
-def test_linux_launcher_falls_back_to_the_terminal_icon(tmp_path, monkeypatch):
+@pytest.mark.parametrize("size", [16, 512])  # 512: the other sizes are written before it fails
+def test_linux_launcher_falls_back_to_the_terminal_icon(tmp_path, monkeypatch, size):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
-    theirs = tmp_path / "share" / "icons" / "hicolor" / "16x16" / "apps" / "full-fat.png"
+    hicolor = tmp_path / "share" / "icons" / "hicolor"
+    theirs = hicolor / f"{size}x{size}" / "apps" / "full-fat.png"
     theirs.parent.mkdir(parents=True)
     theirs.write_bytes(b"someone else's full-fat icon")
     made = launcher.create(tmp_path / "Full Fat", desktop=tmp_path)
     assert theirs.read_bytes() == b"someone else's full-fat icon"  # never replaced
     assert "\nIcon=utilities-terminal\n" in made[0].read_text()
+    written = sorted(p for p in hicolor.rglob("*.png") if p != theirs)
+    assert len(written) == launcher.ICON_SIZES.index(size)
+    assert written == sorted(m for m in made if launcher.is_icon_file(m))  # all recorded
+    for m in made:  # so uninstall removes them
+        assert launcher.remove(m)
+    assert [p for p in hicolor.rglob("*.png")] == [theirs]
+
+
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="the Linux launcher")
+def test_icons_are_recorded_when_a_later_launcher_fails(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    desk = tmp_path / "Desktop"
+    desk.mkdir()
+    (tmp_path / "share" / "applications").mkdir(parents=True)
+    real = launcher._write_file
+
+    def write(p, *a, **k):
+        if p.suffix == ".desktop" and p.parent != desk:
+            raise OSError("disk full")
+        return real(p, *a, **k)
+    monkeypatch.setattr(launcher, "_write_file", write)
+    made = []
+    with pytest.raises(OSError):
+        launcher.create(tmp_path / "Full Fat", desktop=desk, made=made)
+    assert made[0] == desk / "Full Fat.desktop"
+    assert len([m for m in made if launcher.is_icon_file(m)]) == len(launcher.ICON_SIZES)
 
 
 def test_remove_keeps_changed_icons(tmp_path):

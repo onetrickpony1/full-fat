@@ -78,6 +78,9 @@
   icon (on the Desktop or in the applications menu) was replaced, and uninstall later deleted it. If that name
   was a link, the file it pointed to was overwritten. Full Fat now replaces only an icon it made and recorded,
   leaves anything else alone with a message, and calls its own icon "Full Fat 2" instead.
+- **Uninstall removes every carton picture setup put in place (Linux).** When one icon size could not be
+  written (for example because another program's `full-fat.png` was already there), the sizes written before
+  it were not recorded, so uninstall left them behind. Setup now records each picture as soon as it is written.
 
 ## 0.1.0 - 2026-11-23
 

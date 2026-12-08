@@ -218,10 +218,14 @@ def _write_icon(name: str, dest: Path) -> Path:
     return dest
 
 
-def linux_icons(data_home: Path) -> list[Path]:
-    """Put the carton into the user's icon theme folder, every size. Returns the files."""
-    return [_write_icon(f"full-fat-{s}.png", data_home / "icons" / "hicolor" / f"{s}x{s}" / "apps" / "full-fat.png")
-            for s in ICON_SIZES]
+def linux_icons(data_home: Path, written: list[Path] | None = None) -> list[Path]:
+    """Put the carton into the user's icon theme folder, every size. Returns the files. Each one is added to
+    written as soon as it is there, so a size that fails later doesn't hide the ones already written."""
+    written = [] if written is None else written
+    for s in ICON_SIZES:
+        written.append(_write_icon(f"full-fat-{s}.png",
+                                   data_home / "icons" / "hicolor" / f"{s}x{s}" / "apps" / "full-fat.png"))
+    return written
 
 
 def mac_icon_script() -> str:
@@ -286,27 +290,30 @@ def create(folder: Path, desktop: Path | None = None, recorded: Iterable[str | P
     else:
         data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
         icon = LINUX_ICON
+        icons: list[Path] = []
         try:
-            icons = linux_icons(data_home)
+            linux_icons(data_home, icons)
             icon = str(icons[ICON_SIZES.index(256)])
         except OSError:
-            icons = []
-        text = linux_entry(cmd, folder, icon)
-        apps = data_home / "applications"
-        for p in (desktop / f"{NAME}.desktop", apps / "full-fat.desktop"):
-            if p.parent == desktop and not desktop.is_dir():
-                continue
-            p = _free_path(p, rec, left)
-            if p is None:
-                continue
-            _write_file(p, text.encode("utf-8"), executable=True)
-            made.append(p)
-            try:  # GNOME asks before running untrusted desktop files
-                subprocess.run(["gio", "set", str(p), "metadata::trusted", "true"],
-                               capture_output=True, timeout=5)
-            except (OSError, subprocess.SubprocessError):
-                pass
-        made += icons
+            pass  # the sizes written so far are still recorded below, so uninstall removes them
+        try:
+            text = linux_entry(cmd, folder, icon)
+            apps = data_home / "applications"
+            for p in (desktop / f"{NAME}.desktop", apps / "full-fat.desktop"):
+                if p.parent == desktop and not desktop.is_dir():
+                    continue
+                p = _free_path(p, rec, left)
+                if p is None:
+                    continue
+                _write_file(p, text.encode("utf-8"), executable=True)
+                made.append(p)
+                try:  # GNOME asks before running untrusted desktop files
+                    subprocess.run(["gio", "set", str(p), "metadata::trusted", "true"],
+                                   capture_output=True, timeout=5)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+        finally:
+            made += icons
     return made
 
 
