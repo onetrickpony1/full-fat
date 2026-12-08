@@ -124,8 +124,11 @@ Use `git show <tag>:<path>` in a jasp-desktop clone. `jasp.py` and `prompts.py` 
   (`checkUpdatesAskUser`, default true). Until the user answers, JASP does not answer on its port. Full Fat tells the
   user; it does not change that setting. CI pre-answers it (found by `e2e-macos` on 2026-11-22).
 - Windows program `JASPDesktop.exe` (`Desktop/CMakeLists.txt` v0.99.0 line 103); MSIX package names in
-  `Tools/windows/msix/AppxManifest-*.xml.in`; macOS `Tools/macOS/Info.plist.in` (CFBundleVersion is the full version,
-  CFBundleShortVersionString only major.minor).
+  `Tools/windows/msix/AppxManifest-*.xml.in`. No MSI since v0.97.0 (`6455eb92f` deleted `Tools/windows/msi`;
+  only MSIX and ZIP remain), so an installed (MSI) JASP is 0.96 or older, below `MIN_VERSION`. `detect_windows`
+  still handles one next to a Store JASP: the settings Full Fat switches are always those of the JASP it opens.
+  macOS `Tools/macOS/Info.plist.in` (CFBundleVersion is the full version, CFBundleShortVersionString only
+  major.minor).
 
 Researched from source but **not tried on a real machine**: everything Windows and macOS (paths, MSIX redirection
 under `%LOCALAPPDATA%\Packages\<family>\LocalCache`, the `org.jasp-stats.JASP` defaults domain, version detection).
