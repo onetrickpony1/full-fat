@@ -121,8 +121,8 @@
   profile chose one. Full Fat now leaves those choices alone and reads them as Claude Code does. An effort
   `/effort` saved for one model counts only when that model starts, also after an alias such as `opus` has
   moved to a newer model. With `opusplan`, an effort saved for either of the two models it runs counts. A
-  top-level effort that Claude Code
-  ignores for the model that starts no longer stops Full Fat from asking for high effort.
+  top-level effort that Claude Code ignores for the model that starts no longer stops Full Fat from asking for
+  high effort.
 - **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
   the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
   often only described the plot. The instructions now give the session folder.
