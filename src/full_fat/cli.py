@@ -57,8 +57,11 @@ def find_jasp(a, ui: UI, st: dict | None = None) -> jasp.Jasp | None:
                 when = "saved by an older Full Fat" if "jasp_version_set" not in st else "as you set earlier"
                 ui.say(f"  Using JASP version {used}, {when}. "
                        f"Run setup with --jasp-version {AUTO} to use the version Full Fat finds instead.")
+            a.legacy_version = None
             if used and (used == a.jasp_version or "jasp_version_set" in st):
                 a.jasp_version = used  # only a version typed, now or at an earlier setup, is saved as typed
+            elif used:
+                a.legacy_version = used  # from Full Fat 0.1.0: stays under its old key, which drops away later
             return j
         ui.problem("Full Fat could not find JASP on this computer.")
         ui.say(f"  Download JASP from {jasp.DOWNLOAD_URL} , install it and open it once.")
@@ -139,7 +142,11 @@ def chatgpt_place(a, st: dict, ui: UI) -> str:
         return "terminal"
     if not apps.desktop_app_found():
         return "terminal"
-    default = st.get("chatgpt_in") or "app"
+    saved = st.get("chatgpt_in")
+    if (saved == "terminal" and isinstance(st.get("apps"), list) and "codex" not in st["apps"]
+            and st.get("claude_in") != "terminal"):
+        saved = None  # Full Fat 0.1.0 saved "terminal" for every Claude-only setup: nobody chose it
+    default = saved or "app"
     if ui.yes:
         return default
     n = ui.choose("The ChatGPT app is installed on this computer. Where do you want to chat with ChatGPT?",
@@ -494,11 +501,16 @@ def cmd_setup(a, ui: UI) -> int:
     old_launchers = [x for x in st.get("launchers", []) if x not in launchers]
     if launchers:  # new icons were written, so they replace the ones recorded earlier
         old_launchers = [x for x in old_launchers if not remove_launcher(x, ui)]
-    state.save({"dir": str(folder), "dirs": [x for x in chat_folders(st) if x != str(folder)] + [str(folder)],
-                "apps": keys, "persona": persona, "careful": careful,
-                "launchers": launchers + old_launchers, "settings_file": a.settings_file,
-                "jasp_version_set": None if (a.jasp_version or "").lower() == AUTO else a.jasp_version or None,
-                "jasp_version": None, "chatgpt_in": place, "claude_in": claude_in})
+    saved = {"dir": str(folder), "dirs": [x for x in chat_folders(st) if x != str(folder)] + [str(folder)],
+             "apps": keys, "persona": persona, "careful": careful,
+             "launchers": launchers + old_launchers, "settings_file": a.settings_file,
+             "jasp_version_set": None if (a.jasp_version or "").lower() == AUTO else a.jasp_version or None,
+             "jasp_version": None, "chatgpt_in": place, "claude_in": claude_in}
+    legacy = getattr(a, "legacy_version", None)
+    if legacy:  # a version from Full Fat 0.1.0 that was used stays its old kind: not one you typed
+        del saved["jasp_version_set"]
+        saved["jasp_version"] = legacy
+    state.save(saved)
 
     if not exes:
         ui.heading("Not finished")
@@ -1113,12 +1125,19 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
             text = p.read_text(encoding="utf-8", errors="replace")
             (ours if workspace.sha(text) == digest else changed).append(p)
     listed = {folder / rel for rel in files} | {folder / workspace.MANIFEST} | set(plots.copies(folder))
+    # a system file is nobody's only in the chat folder or a folder holding Full Fat's own files
+    made_dirs = {str(folder): True, str(plots.Copier([], folder).dest): True}
+    for p in [q for q in listed if q != folder]:
+        for q in p.parents:
+            if q == folder or folder not in q.parents:
+                break
+            made_dirs[str(q)] = True
     other, system = 0, []
     for root, dirs, names in os.walk(folder):
         for n in names + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
             if Path(root, n) not in listed:
-                if n in workspace.SYSTEM_FILES:  # Finder's and Explorer's own files are nobody's
-                    system.append(Path(root, n))
+                if n in workspace.SYSTEM_FILES and made_dirs.get(root) and not os.path.islink(os.path.join(root, n)):
+                    system.append(Path(root, n))  # Finder's and Explorer's own files, in Full Fat's folders
                 else:
                     other += 1
     other += len(changed) + sum(1 for u in rest.values() if not u.delete)
@@ -1147,6 +1166,7 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
             pass
     # then the folders Full Fat made for its files, deepest first, if they are empty now
     made = {q for p in ours + system for q in p.parents if q == folder or folder in q.parents}
+    made = {q for q in made if str(q) in made_dirs}
     for d in sorted(made, key=lambda q: len(q.parts), reverse=True):
         try:
             if not d.is_symlink() and not any(d.iterdir()):

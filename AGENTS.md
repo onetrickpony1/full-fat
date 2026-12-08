@@ -40,6 +40,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   Folders made by the old
   `setup.sh` (no manifest) are recognised by `workspace.MARKERS`. Uninstall touches only a folder with a
   manifest, deletes only listed files whose hash still matches, then the folders it made if they are empty.
+  A `.DS_Store`, `desktop.ini` or `Thumbs.db` counts as nobody's only when it is a regular file (not a link)
+  directly in the chat folder, in its `plots` folder or in a folder holding Full Fat's own files: there it is
+  not counted as the user's, and it is removed when nothing else is left. Anywhere else it is the user's.
   The two JSON files are never deleted whole. The manifest's `merged` records per file what Full Fat added
   (`added`; list keys: the items; other keys: the value, taken out only while unchanged), the tables and
   lists it made (`created`, pruned only when empty) and whether the file was there before (`existed`: then it
@@ -336,8 +339,8 @@ false.
   opens `https://claude.ai/code/<id>` with the system's opener, until Claude Code ends. On Windows an npm shim
   (`claude.cmd`, `codex.cmd`) is started without cmd.exe (`apps.npm_shim_target`): it reads the shim's lines
   from the end, notes its `SET "_prog=..."` lines (`%_prog%` must be Node), and runs Node plus the script, or
-  the `.exe` the shim names directly when that file really is a program. For anything else it keeps the `.cmd`. So the child is Claude Code
-  itself and no cmd.exe can ask "Terminate batch job". Only when a `.cmd`/`.bat` is still run is the child cmd.exe; then the
+  the `.exe` the shim names directly when that file really is a program. For anything else it keeps the
+  `.cmd`. So the child is Claude Code itself and no cmd.exe can ask "Terminate batch job". Only when a `.cmd`/`.bat` is still run is the child cmd.exe; then the
   helper takes the one session record whose `cwd` is the chat folder (string, then `os.path.samefile`), whose
   `kind` is "interactive" when it has one, and whose `startedAt` is at most 1 s before the start
   (`remote.folder_session_url`; two such records open nothing). That file is Claude
@@ -367,7 +370,8 @@ false.
 - `jasp.py`: detection per OS, the INI editor and the `Store` (INI file or macOS defaults domain), running and ping.
   `running()` (Linux) skips a JASP whose `/proc/<pid>/environ` has `APPCHECK_SESSION=`: a
   JASP testing tool (app-check) runs its own JASP on a hidden desktop with that variable, and the user cannot see
-  or close it. A zombie (state Z or X in `/proc/<pid>/stat`) is not open and is skipped (only with one thread: a Z main thread with others running is alive).
+  or close it. A zombie (state Z or X in `/proc/<pid>/stat`) is not open and is skipped (only with one
+  thread: a Z main thread with others running is alive).
   An unreadable environ of a live process counts as the user's JASP (the old behaviour: at worst Full Fat waits for
   JASP to close; it never opens a second JASP over the user's). Every caller (`_connect`'s "close JASP" wait and
   its "JASP closed again" check, `doctor`) goes through `running()`.

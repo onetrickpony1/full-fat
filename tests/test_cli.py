@@ -1099,12 +1099,13 @@ def test_setup_reuses_and_clears_the_saved_version(env, monkeypatch, capsys):
     args = [a for a in setup_args(tmp_path, conf) if a not in ("--jasp-version", "0.98.1")]
     assert cli.main(args) == 0
     st = state.load()
-    assert st["jasp_version_set"] is None and st["jasp_version"] is None  # nobody typed it
+    assert st["jasp_version"] == "0.99.0" and "jasp_version_set" not in st  # still the old kind: nobody typed it
     assert "Using JASP version 0.99.0, saved by an older Full Fat" in " ".join(capsys.readouterr().out.split())
-    assert cli.main(args + ["--jasp-version", "0.99.0"]) == 0  # typed: saved as typed
+    assert cli.main(args) == 0  # JASP not updated: a plain rerun still works
+    assert "Using JASP version 0.99.0" in " ".join(capsys.readouterr().out.split())
+    assert cli.main(args + ["--jasp-version", "0.99.0"]) == 0  # typed: now saved as typed
     assert state.load()["jasp_version_set"] == "0.99.0"
-    assert cli.main(args) == 0  # a later run uses the key
-    assert "as you set earlier" in capsys.readouterr().out
+    assert cli.main(args) == 0 and "as you set earlier" in capsys.readouterr().out
     assert cli.main(args + ["--jasp-version", "auto"]) == 1  # 0.95.4 is too old
 
 
@@ -1435,12 +1436,17 @@ def test_a_version_from_an_old_state_is_not_saved_as_typed(env, monkeypatch, cap
     state.save({"jasp_version": "0.98.1"})  # saved by Full Fat 0.1.0
     args = [a for a in setup_args(tmp_path, conf) if a not in ("--jasp-version", "0.98.1")]
     assert cli.main(args) == 0
-    assert state.load()["jasp_version_set"] is None
+    st = state.load()
+    assert st["jasp_version"] == "0.98.1" and "jasp_version_set" not in st  # kept, but not as typed
+    assert cli.detect_saved(None, None, st).version == "0.98.1"  # doctor and launch still work
+    assert cli.main(args) == 0  # JASP not updated: setup again still works
     found["v"] = "0.99.0"  # JASP is updated
     capsys.readouterr()
     assert cli.main(args) == 0
     assert "as you set earlier" not in capsys.readouterr().out
-    assert cli.detect_saved(None, None, state.load()).version == "0.99.0"
+    st = state.load()
+    assert st["jasp_version"] is None and st["jasp_version_set"] is None
+    assert cli.detect_saved(None, None, st).version == "0.99.0"
 
 
 def test_a_typed_version_is_still_saved_as_typed(env):
@@ -1486,3 +1492,43 @@ def test_the_source_compiles_without_warnings():
     r = subprocess.run([sys.executable, "-W", "error", "-m", "compileall", "-q", "-f", str(src)],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_uninstall_keeps_a_users_folder_holding_only_a_system_file(env):
+    tmp_path, conf = env
+    cli.main(setup_args(tmp_path, conf))
+    ws = tmp_path / "ws"
+    (ws / "my project").mkdir()
+    (ws / "my project" / ".DS_Store").write_bytes(b"\0")
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert [p.relative_to(ws).as_posix() for p in sorted(ws.rglob("*"))] == ["my project", "my project/.DS_Store"]
+
+
+def test_uninstall_keeps_a_link_named_like_a_system_file(env):
+    tmp_path, conf = env
+    cli.main(setup_args(tmp_path, conf))
+    ws = tmp_path / "ws"
+    outside = tmp_path / "outside.txt"
+    outside.write_text("mine")
+    (ws / ".DS_Store").symlink_to(outside)
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert (ws / ".DS_Store").is_symlink() and outside.read_text() == "mine"
+
+
+def test_a_claude_only_setup_from_0_1_0_does_not_make_the_terminal_chatgpts_default(env, monkeypatch):
+    tmp_path, conf = env
+    state.save({"apps": ["claude"], "chatgpt_in": "terminal", "claude_in": "browser"})  # what 0.1.0 wrote
+    monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
+    assert cli.main(app_setup_args(tmp_path, conf)) == 0
+    assert state.load()["chatgpt_in"] == "app"
+
+
+def test_a_chatgpt_terminal_choice_is_kept(env, monkeypatch):
+    tmp_path, conf = env
+    state.save({"apps": ["codex"], "chatgpt_in": "terminal"})
+    fake = tmp_path / "bin" / "codex"
+    fake.write_text("")
+    monkeypatch.setenv("FULL_FAT_CODEX", str(fake))
+    monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
+    assert cli.main(app_setup_args(tmp_path, conf)) == 0
+    assert state.load()["chatgpt_in"] == "terminal"

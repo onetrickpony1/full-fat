@@ -20,14 +20,19 @@
   setup's own output (an install does not compile the code ahead of time). CI and the tests now compile the source
   with warnings as errors.
 - **Adding ChatGPT after a Claude-only setup now defaults to the ChatGPT app.** A Claude-only setup saved the
-  Terminal as ChatGPT's place, so with the app installed, setup later suggested (and with `--yes` used) the Terminal.
-  Setup now saves a place for ChatGPT only when one was chosen.
+  Terminal as ChatGPT's place, so with the app installed, setup later suggested (and with `--yes` used) the
+  Terminal. Setup now saves a place for ChatGPT only when one was chosen. A Claude-only setup from Full Fat 0.1.0
+  that saved "terminal" the same way is read as unset.
 - **Uninstall no longer keeps a chat folder that holds only a system file.** A `.DS_Store`, `desktop.ini` or
   `Thumbs.db` (Finder and Explorer write them when you open a folder) counted as "your own files" and kept the
-  folder. Uninstall now ignores them, removes them when nothing else is left, and then removes the folder.
+  folder. Uninstall now ignores them, removes them when nothing else is left, and then removes the folder. Only a
+  regular file directly in the chat folder or in a folder Full Fat made counts; a link or a file in your own folder
+  is yours.
 - **An old saved JASP version no longer turns into one you set.** A version saved by Full Fat 0.1.0 and used
-  because the JASP found was too old was then saved as typed, so it stuck after JASP was updated and setup said
-  "as you set earlier". Only a version you type, or one saved as typed, is kept as typed now.
+  because the JASP found was too old was then saved as typed, so it stuck after JASP was updated and setup said "as
+  you set earlier". Only a version you type, or one saved as typed, is kept as typed now. An old version that is
+  still needed stays saved under its old key, so setup, doctor and launch keep working and it drops away once JASP
+  passes it.
 - **A Microsoft Store or standalone JASP on Windows is now taken for the version it really is.** JASP's package
   number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
   showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
