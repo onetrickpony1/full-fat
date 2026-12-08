@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from full_fat.jasp import Store, ini_get, ini_remove, ini_set
+from full_fat.jasp import BOM, KEY_ENABLED as KEY, Store, ini_get, ini_remove, ini_set
 
 REAL = "[General]\naiEnabled=true\ncheckUpdates=true\nrecentFolders=/a, /b\nshowRSyntax=false\n\n[Other]\nrpcServerEnabled=false\n"
 
@@ -99,18 +99,50 @@ def test_lone_cr_line_endings_kept():
 
 
 def test_bom_is_kept_and_does_not_hide_general():
-    text = "﻿" + REAL
+    text = BOM + REAL
     assert ini_get(text, "recentFolders") == "/a, /b"
     out = ini_set(text, "rpcServerEnabled", "true")
-    assert out == "﻿" + ini_set(REAL, "rpcServerEnabled", "true")
+    assert out == BOM + ini_set(REAL, "rpcServerEnabled", "true")
     assert out.count("[General]") == 1 and ini_get(out, "rpcServerEnabled") == "true"
     assert ini_set(out, "rpcServerEnabled", "false").count("[General]") == 1
     assert ini_remove(out, "rpcServerEnabled") == text
     crlf = text.replace("\n", "\r\n")
-    assert ini_set(crlf, "rpcServerEnabled", "true").startswith("﻿[General]\r\n")
+    assert ini_set(crlf, "rpcServerEnabled", "true").startswith(BOM + "[General]\r\n")
 
 
 def test_bom_first_key_and_no_general():
-    text = "﻿rpcServerEnabled=false\n[General]\nx=1\n"
+    text = BOM + "rpcServerEnabled=false\n[General]\nx=1\n"
     assert ini_get(text, "rpcServerEnabled") == "false"
-    assert ini_set("﻿[Other]\nx=1\n", "rpcServerEnabled", "true").startswith("﻿[General]\nrpcServerEnabled=true\n")
+    out = ini_set(BOM + "[Other]\nx=1\n", "rpcServerEnabled", "true")
+    assert out.startswith(BOM + "[General]\nrpcServerEnabled=true\n")
+
+
+def test_mixed_line_endings_survive():
+    text = "[General]\r\naiEnabled=true\nrecentFolders=/a\rshowRSyntax=false\r\n\n[Other]\nx=1\r\n"
+    out = ini_set(text, "rpcServerEnabled", "true")
+    assert out == text.replace("recentFolders=/a\r", "recentFolders=/a\rrpcServerEnabled=true\r\n")
+    assert ini_remove(out, "rpcServerEnabled") == text
+    assert ini_set(text, "aiEnabled", "false") == text.replace("aiEnabled=true", "aiEnabled=false")
+
+
+def test_no_final_line_break_is_kept():
+    text = "[General]\naiEnabled=true"
+    assert ini_set(text, "aiEnabled", "false") == "[General]\naiEnabled=false"
+    assert ini_set(text, "zz", "1") == "[General]\naiEnabled=true\nzz=1\n"
+
+
+def test_general_section_matched_like_qt():
+    for head in ("[general]", "[ General ]", "[GENERAL]", "  [General]  "):
+        text = f"{head}\naiEnabled=true\n"
+        out = ini_set(text, "rpcServerEnabled", "true")
+        assert out == f"{head}\naiEnabled=true\nrpcServerEnabled=true\n"
+        assert ini_get(out, "rpcServerEnabled") == "true"
+        assert ini_remove(out, "rpcServerEnabled") == text
+
+
+def test_invalid_utf8_round_trips(tmp_path):
+    path = tmp_path / "jasp.conf"
+    raw = b"[General]\naiCommonSystemPrompt=caf\xe9 \xff\nshowRSyntax=false\n"
+    path.write_bytes(raw)
+    Store("ini", "test", path=path).set(KEY, True)
+    assert path.read_bytes() == raw.replace(b"showRSyntax", b"rpcServerEnabled=true\nshowRSyntax")

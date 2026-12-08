@@ -89,35 +89,54 @@ BOM = "\ufeff"
 
 
 def _newline(text: str) -> str:
-    if "\r\n" in text:
-        return "\r\n"
-    return "\r" if "\r" in text and "\n" not in text else "\n"
+    """The file's main line ending: the commonest one."""
+    crlf = text.count("\r\n")
+    lf = text.count("\n") - crlf
+    cr = text.count("\r") - crlf
+    if not (crlf or lf or cr):
+        return "\n"
+    return max((lf, "\n"), (crlf, "\r\n"), (cr, "\r"))[1]
 
 
-def _lines(text: str) -> list[str]:
-    """The lines, split only at \\n, \\r\\n and \\r. str.splitlines also cuts at U+2028, U+0085 and others
-    that can sit inside a value. The text must have no BOM."""
-    lines = re.split(r"\r\n|\n|\r", text)
-    if lines and lines[-1] == "":
-        lines.pop()
-    return lines
+def _split(text: str) -> tuple[str, list[list[str]]]:
+    """(BOM or "", [[line, its own ending], ...]). Lines end only at \\n, \\r\\n or \\r: str.splitlines also cuts
+    at U+2028, U+0085 and others that can sit inside a value. Every line keeps its own ending."""
+    bom = BOM if text.startswith(BOM) else ""
+    parts = re.split(r"(\r\n|\n|\r)", text[len(bom):])
+    rows = [[parts[i], parts[i + 1] if i + 1 < len(parts) else ""] for i in range(0, len(parts), 2)]
+    if rows and rows[-1] == ["", ""]:
+        rows.pop()
+    return bom, rows
+
+
+def _join(bom: str, rows: list[list[str]], nl: str) -> str:
+    """Put the text back. A line keeps its own ending. One that is followed by another line and has none gets the
+    main ending, and a last line without one stays as it is."""
+    last = len(rows) - 1
+    return bom + "".join(r[0] + (r[1] or (nl if i < last else "")) for i, r in enumerate(rows))
+
+
+def _is_general(line: str) -> bool:
+    s = line.strip()
+    return s.startswith("[") and s.endswith("]") and s[1:-1].strip().lower() == "general"
 
 
 def _general_bounds(lines: list[str]) -> tuple[int, int] | None:
-    """(header index, end index) of the [General] section, or None."""
+    """(header index, end index) of the [General] section, or None. Matched the way Qt does: the name
+    ignores case and spaces inside the brackets."""
     start = None
     for i, line in enumerate(lines):
         s = line.strip()
         if s.startswith("[") and s.endswith("]"):
             if start is not None:
                 return start, i
-            if s == "[General]":
+            if _is_general(s):
                 start = i
     return (start, len(lines)) if start is not None else None
 
 
 def ini_get(text: str, key: str) -> str | None:
-    lines = _lines(text.removeprefix(BOM))
+    lines = [r[0] for r in _split(text)[1]]
     b = _general_bounds(lines)
     # Qt writes top-level keys under [General]; keys before any section count too.
     ranges = []
@@ -139,15 +158,15 @@ def ini_get(text: str, key: str) -> str | None:
 def ini_set(text: str, key: str, value: str) -> str:
     """Set key=value in the [General] section, keeping everything else exactly as it was."""
     nl = _newline(text) if text else os.linesep if os.name == "nt" else "\n"
-    bom = BOM if text.startswith(BOM) else ""
-    lines = _lines(text.removeprefix(BOM))
+    bom, rows = _split(text)
+    lines = [r[0] for r in rows]
     b = _general_bounds(lines)
     if b:
         for i in range(b[0] + 1, b[1]):
             k, sep, _ = lines[i].partition("=")
             if sep and k.strip() == key:
-                lines[i] = f"{key}={value}"
-                return bom + nl.join(lines) + nl
+                rows[i][0] = f"{key}={value}"
+                return _join(bom, rows, nl)
         # insert in sorted position among the keys, as Qt does, else at the end of the section
         insert = b[1]
         while insert > b[0] + 1 and not lines[insert - 1].strip():
@@ -157,29 +176,29 @@ def ini_set(text: str, key: str, value: str) -> str:
             if sep and k.strip() > key:
                 insert = i
                 break
-        lines.insert(insert, f"{key}={value}")
-        return bom + nl.join(lines) + nl
-    head = ["[General]", f"{key}={value}"]
-    if lines:
-        head.append("")
-    return bom + nl.join(head + lines) + nl
+        rows.insert(insert, [f"{key}={value}", nl])
+        return _join(bom, rows, nl)
+    head = [["[General]", nl], [f"{key}={value}", nl]]
+    if rows:
+        head.append(["", nl])
+    return _join(bom, head + rows, nl)
 
 
 def ini_remove(text: str, key: str) -> str:
     nl = _newline(text)
-    bom = BOM if text.startswith(BOM) else ""
-    lines = _lines(text.removeprefix(BOM))
+    bom, rows = _split(text)
+    lines = [r[0] for r in rows]
     b = _general_bounds(lines)
     if not b:
         return text
-    keep = [ln for i, ln in enumerate(lines)
-            if not (b[0] < i < b[1] and ln.partition("=")[1] and ln.partition("=")[0].strip() == key)]
-    return bom + nl.join(keep) + nl
+    keep = [r for i, r in enumerate(rows)
+            if not (b[0] < i < b[1] and r[0].partition("=")[1] and r[0].partition("=")[0].strip() == key)]
+    return _join(bom, keep, nl)
 
 
 def _read(path: Path) -> str:
-    """The file exactly as it is, line endings included."""
-    with open(path, encoding="utf-8", errors="replace", newline="") as f:
+    """The file exactly as it is, line endings included. Bytes that aren't UTF-8 come back as they were."""
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
         return f.read()
 
 
@@ -188,7 +207,7 @@ def _atomic_write(path: Path, text: str) -> None:
     real = Path(os.path.realpath(path))
     real.parent.mkdir(parents=True, exist_ok=True)
     tmp = real.with_name(real.name + ".full-fat-tmp")
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
+    with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:  # bytes that aren't UTF-8 stay
         f.write(text)
     if real.exists():
         shutil.copymode(real, tmp)

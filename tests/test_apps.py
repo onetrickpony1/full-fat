@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from full_fat import apps
+from full_fat.apps import BOM
 
 EXISTING = '''model = "gpt-6.2-astra"
 
@@ -361,12 +362,12 @@ def test_trust_odd_trust_level_is_not_trusted(tmp_path, monkeypatch, level):
 
 def test_trust_with_bom(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
-    text = "﻿model = 'x'\n"
+    text = BOM + "model = 'x'\n"
     (tmp_path / "config.toml").write_bytes(text.encode("utf-8"))
     folder = tmp_path / "Full Fat"
     assert apps.trust_codex_folder(folder) == "added"
     new = (tmp_path / "config.toml").read_bytes().decode("utf-8")
-    assert new.startswith(text) and new.count("﻿") == 1
+    assert new.startswith(text) and new.count(BOM) == 1
     assert apps.trust_codex_folder(folder) == "already"
     assert apps.untrust_codex_folder(str(folder)) == "removed"
     assert (tmp_path / "config.toml").read_bytes().decode("utf-8") == text

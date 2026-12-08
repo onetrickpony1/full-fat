@@ -15,9 +15,11 @@
   some systems build as one program that quits at once when it has another name. It is now a copy of Python, and
   the test says so clearly if the stand-in has died.
 - **Full Fat no longer damages JASP's settings file.** Switching JASP's connection on or off cut a setting such
-  as your own AI prompt in two when it held certain rare line-break characters, and a file saved with a byte
-  order mark (some older Windows editors add one) got a second `[General]` section, so JASP could start without
-  its connection. Only real line breaks split lines now, the mark is kept, and line endings stay as they were.
+  as your own AI prompt in two when it held certain rare line-break characters, turned bytes that aren't UTF-8
+  into question-mark symbols, and added a second `[General]` section to a file that had a byte order mark (some
+  older Windows editors add one) or a hand-written `[general]`, so JASP could start without its connection.
+  Only real line breaks split lines now, the mark is kept, the section name is matched the way Qt does, and
+  every line keeps its own line ending.
 - **Setup and uninstall no longer crash on an unusual Codex settings file.** If the file listed its projects in a
   form Full Fat doesn't expect, held a trust level it doesn't know, wasn't plain UTF-8 text, or couldn't be
   written (read-only, or a folder in its place), setup stopped with a traceback. Full Fat now leaves the file
