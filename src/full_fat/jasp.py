@@ -335,7 +335,7 @@ class Jasp:
 def connect_host(host: str | None) -> str:
     """The address to connect to for the address JASP listens on: a listen-all address means this computer."""
     h = (host or "").strip().strip("[]").strip()
-    if not h:
+    if not h or h == "0":
         return DEFAULT_HOST
     try:
         ip = ipaddress.ip_address(h)

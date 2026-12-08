@@ -24,7 +24,8 @@ GITHUB = "https://github.com/onetrickpony1/full-fat"
 AUTO = "auto"  # --jasp-version auto: forget a saved version and use the one found
 
 
-def _detect_saved(settings_file: str | None, typed: str | None, st: dict) -> tuple[jasp.Jasp, str | None]:
+def _detect_saved(settings_file: str | None, typed: str | None, st: dict,
+                  setup: bool = False) -> tuple[jasp.Jasp, str | None]:
     """JASP, and the version a person set (typed now or saved earlier) that was used for it, if any."""
     auto = (typed or "").lower() == AUTO
     used = None if auto else typed or st.get("jasp_version_set")
@@ -32,7 +33,8 @@ def _detect_saved(settings_file: str | None, typed: str | None, st: dict) -> tup
     legacy = st.get("jasp_version") if "jasp_version_set" not in st and not auto and not used else None
     if legacy:
         old, now = jasp.parse_version(legacy), jasp.parse_version(j.version)
-        if old and (now is None or old > now):
+        # Setup is stricter: a 0.1.0 setup passed a version below the minimum only with a typed value.
+        if old and (now is None or old > now) and (not setup or j.version_ok() is False):
             j.version, used = legacy, legacy
     return j, used
 
@@ -46,10 +48,12 @@ def detect_saved(settings_file: str | None, typed: str | None, st: dict) -> jasp
 
 def find_jasp(a, ui: UI, st: dict | None = None) -> jasp.Jasp | None:
     while True:
-        j, used = _detect_saved(a.settings_file, a.jasp_version, st or {})
+        st = st or {}
+        j, used = _detect_saved(a.settings_file, a.jasp_version, st, setup=True)
         if j.found:
             if used and used != a.jasp_version:
-                ui.say(f"  Using JASP version {used}, as you set earlier. "
+                when = "saved by an older Full Fat" if "jasp_version_set" not in st else "as you set earlier"
+                ui.say(f"  Using JASP version {used}, {when}. "
                        f"Run setup with --jasp-version {AUTO} to use the version Full Fat finds instead.")
             a.jasp_version = used or a.jasp_version
             return j
