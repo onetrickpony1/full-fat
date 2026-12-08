@@ -25,7 +25,9 @@ def test_windows_script_starts_full_fat_in_its_own_window():
     # start ends the script at once, so cmd.exe never asks "Terminate batch job (Y/N)?" after a Ctrl+C;
     # %% is a % in a batch file, and the chat folder is not in the script at all
     assert s.endswith('\r\nstart "Full Fat" "C:\\Users\\me\\100%%x%%\\.local\\bin\\full-fat.exe" "launch" "--window"\r\n')
-    assert "--dir" not in s and "pause" not in s and "chcp" not in s
+    assert "--dir" not in s and "pause" not in s
+    # cmd.exe reads the lines after chcp 65001 as UTF-8, so a path with ü in it stays intact
+    assert s.index("\r\nchcp 65001 >nul\r\n") < s.index("\r\nstart ")
 
 
 def test_windows_icon_runs_launch_in_its_own_window():
@@ -156,11 +158,13 @@ def test_windows_shortcut_starts_full_fat_itself(tmp_path, monkeypatch):
     desk = tmp_path / "Desktop"
     made = []
     launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", desk, set(), made, [])
-    lnk, ico = made
+    old_target, lnk, ico = made
     assert lnk == desk / "Full Fat.lnk" and ico == tmp_path / "cfg" / "full-fat.ico"
     assert ico.read_bytes() == launcher.icon_bytes("full-fat.ico")
     assert calls == [(lnk, ["full-fat.exe", "launch", "--window"], ico)]  # no Command Prompt in between
-    assert sorted(p.name for p in (tmp_path / "cfg").iterdir()) == ["full-fat.ico"]
+    # where older versions' shortcut pointed, for a pinned old icon; the same script as the Desktop fallback
+    assert old_target == tmp_path / "cfg" / "Full Fat.cmd"
+    assert old_target.read_bytes() == launcher.windows_script(["full-fat.exe"]).encode()
     assert all(launcher.remove(m) for m in made)
 
 
@@ -169,8 +173,19 @@ def test_windows_falls_back_to_the_script_on_the_desktop(tmp_path, monkeypatch):
     monkeypatch.setattr(launcher, "make_shortcut", lambda *a: False)
     made = []
     launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", tmp_path / "Desktop", set(), made, [])
-    assert made == [tmp_path / "Desktop" / "Full Fat.cmd"]
-    assert sorted(p.name for p in (tmp_path / "cfg").iterdir()) == []  # nothing left behind
+    assert made == [tmp_path / "cfg" / "Full Fat.cmd", tmp_path / "Desktop" / "Full Fat.cmd"]
+    assert sorted(p.name for p in (tmp_path / "cfg").iterdir()) == ["Full Fat.cmd"]  # no icon left behind
+
+
+def test_windows_leaves_a_script_that_isnt_full_fats_in_its_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("FULL_FAT_CONFIG", str(tmp_path / "cfg"))
+    monkeypatch.setattr(launcher, "make_shortcut", lambda *a: False)
+    theirs = tmp_path / "cfg" / "Full Fat.cmd"
+    theirs.parent.mkdir()
+    theirs.write_bytes(b"@echo mine\r\n")
+    made = []
+    launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", tmp_path / "Desktop", set(), made, [])
+    assert made == [tmp_path / "Desktop" / "Full Fat.cmd"] and theirs.read_bytes() == b"@echo mine\r\n"
 
 
 def test_shortcut_paths_go_through_the_environment():
@@ -272,7 +287,7 @@ def test_windows_never_opens_a_shortcut_that_isnt_recorded(tmp_path, monkeypatch
     monkeypatch.setattr(launcher, "make_shortcut", shortcut)
     made, left = [], []
     launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", desk, set(), made, left)
-    assert seen == [desk / "Full Fat 2.lnk"] and made[0] == desk / "Full Fat 2.lnk" and left == [theirs]
+    assert seen == [desk / "Full Fat 2.lnk"] and made[1] == desk / "Full Fat 2.lnk" and left == [theirs]
     assert theirs.read_bytes().startswith(b"L\x00\x00\x00S")
 
 
@@ -377,7 +392,7 @@ def test_windows_removes_a_shortcut_saved_before_powershell_failed(tmp_path, mon
     monkeypatch.setattr(launcher, "make_shortcut", half_shortcut)
     made = []
     launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", desk, set(), made, [])
-    assert made == [desk / "Full Fat.cmd"] and not (desk / "Full Fat.lnk").exists()
+    assert made[-1:] == [desk / "Full Fat.cmd"] and not (desk / "Full Fat.lnk").exists()
 
 
 def test_windows_replace_retries_while_the_file_is_busy(tmp_path, monkeypatch):
@@ -439,3 +454,26 @@ def test_a_shortcut_error_with_an_accented_path_is_no_crash(tmp_path, monkeypatc
         raise UnicodeDecodeError("charmap", b"\x81", 0, 1, "undefined")
     monkeypatch.setattr(launcher.subprocess, "run", broken)
     assert launcher.make_shortcut(tmp_path / "Full Fat.lnk", ["full-fat.exe"], tmp_path / "full-fat.ico") is False
+
+
+@pytest.mark.skipif(os.name != "nt", reason="runs the script with cmd.exe")
+def test_the_windows_script_starts_a_program_in_an_odd_folder(tmp_path):
+    """The Desktop "Full Fat.cmd" run by cmd.exe: a program in a folder with a space, %x%, &, ^ and ü must get
+    `launch --window`. The program is a copy of Python (it finds its library through PYTHONHOME)."""
+    odd = tmp_path / "Jürgen 100%x% & ^co" / "bin"
+    odd.mkdir(parents=True)
+    base = Path(getattr(sys, "_base_executable", sys.executable))
+    exe = odd / "full-fat.exe"
+    shutil.copy2(base, exe)
+    out = tmp_path / "args.txt"
+    code = ("import os, sys; p = os.environ['FF_OUT']; "
+            "open(p + '.t', 'w', encoding='utf-8').write(chr(10).join(sys.argv[1:])); os.replace(p + '.t', p)")
+    script = tmp_path / "Full Fat.cmd"
+    script.write_bytes(launcher.windows_script([str(exe), "-c", code]).encode("utf-8"))
+    env = dict(os.environ, FF_OUT=str(out), PYTHONHOME=sys.base_prefix,
+               PATH=str(base.parent) + os.pathsep + os.environ.get("PATH", ""))
+    subprocess.run(["cmd", "/c", str(script)], env=env, cwd=tmp_path, timeout=60, check=True)
+    deadline = time.monotonic() + 30  # start returns at once; the program runs in its own window
+    while not out.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert out.read_text(encoding="utf-8").splitlines() == ["launch", "--window"]

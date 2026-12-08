@@ -363,9 +363,12 @@ false.
   and UTF-8 code page (`cli.own_window`) and ask for Enter after a non-zero exit or a crash. If the shortcut
   can't be made, `Full Fat.cmd` on the Desktop runs `start "Full Fat" ... launch --window` and ends, so Full Fat
   gets a window without cmd.exe in it (`%` doubled). Neither holds the chat folder: `launch` takes the one in
-  the state (`dir`), so no folder name meets cmd.exe's or the shell's `%` expansion. Older versions made a
-  `Full Fat.cmd` in `state.config_dir()` for the shortcut; a rerun of setup removes it as a recorded launcher
-  that is no longer written. macOS: NSWorkspace
+  the state (`dir`), so no folder name meets cmd.exe's or the shell's `%` expansion. Older versions' shortcut
+  opened `Full Fat.cmd` in `state.config_dir()`; setup still writes that script (the same `start` one, recorded)
+  so an old icon pinned to the taskbar or Start keeps working, but only at that exact path, never another name.
+  The script runs `chcp 65001` before `start`: cmd.exe reads each batch line in the window's code page as it
+  gets to it, and the file is UTF-8 (a program path with ü). A shortcut's target with `%NAME%` in it is
+  expanded by Windows (WScript.Shell saves it that way); the program path was in the old script too. macOS: NSWorkspace
   `setIcon` through `osascript -l JavaScript`, which nobody has seen work on a real Mac yet (CI only prints the
   file's extended attributes).
 - `prompts.py`: download and C++ string literal parsing. `workspace.py`: the chat folder. `apps.py`: Claude Code

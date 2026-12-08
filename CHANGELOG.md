@@ -150,13 +150,13 @@
   `uv tool dir` or a user folder whose name has accented letters ended in a confusing "missing" message, and the
   installer left its settings and helper commands in your PowerShell window. Each step is now checked, the
   folder name is read correctly, and nothing stays behind in your window.
-- **On Windows the Full Fat icon's window stays open after Ctrl+C.** Ctrl+C ends a program with a code the
-  window's check missed, so the window closed before you could read its last lines. It now waits for Enter, as
-  after an error.
-- **The Windows icon no longer asks "Terminate batch job (Y/N)?".** The icon ran Full Fat through a Command
-  Prompt script, which asked that question at the end of every chat in which you had pressed Ctrl+C (the usual
-  way to stop a reply), and closed the window at once on Y. The icon now starts Full Fat itself, which sets up
-  its window and waits for Enter after an error. Run setup again (or the install line) to get the new icon.
+- **The Windows icon no longer asks "Terminate batch job (Y/N)?", and its window stays open after Ctrl+C.** The
+  icon ran Full Fat through a Command Prompt script. That script asked the question at the end of every chat in
+  which you had pressed Ctrl+C (the usual way to stop a reply), closed the window at once on Y, and missed the
+  exit code Ctrl+C leaves, so the window could close before you read its last lines. The icon now starts Full
+  Fat itself, which sets up its window and waits for Enter after an error or a Ctrl+C. Run setup again (or the
+  install line) to get the new icon; an older icon you pinned to the taskbar or Start keeps working. This
+  follows from how Command Prompt works and has not been tried on a real Windows PC yet.
 - **The Windows icon works for chat folders with % in their name or a backslash at the end.** The icon's script
   had the folder in its text, where Command Prompt read `%NAME%` as a variable. The icon no longer holds the
   folder: Full Fat opens the one setup made.

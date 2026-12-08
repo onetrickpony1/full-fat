@@ -1284,7 +1284,7 @@ def test_no_window_set_up_or_wait_without_the_flag(monkeypatch):
     assert cli.main(["launch"]) == 1
 
 
-def test_setup_replaces_an_older_windows_icon_and_its_script(env, monkeypatch):
+def test_setup_rewrites_an_older_windows_icon_and_its_script(env, monkeypatch):
     tmp_path, conf = env
     desk = tmp_path / "Desktop"
     desk.mkdir()
@@ -1312,10 +1312,13 @@ def test_setup_replaces_an_older_windows_icon_and_its_script(env, monkeypatch):
     args = [a for a in setup_args(tmp_path, conf) if a != "--no-launcher"]
     assert cli.main(args) == 0
     assert made_with == [["full-fat.exe", "launch", "--window"]]
-    assert old_lnk.read_bytes().endswith(b"new") and not old_script.exists()
-    assert state.load()["launchers"] == [str(old_lnk), str(cfg / "full-fat.ico")]
+    assert old_lnk.read_bytes().endswith(b"new")
+    # the old script is rewritten in place (an old icon pinned to the taskbar still points at it), now without
+    # the folder and with start, so it never asks "Terminate batch job (Y/N)?"
+    assert old_script.read_bytes() == launcher.windows_script(["full-fat.exe"]).encode()
+    assert state.load()["launchers"] == [str(old_script), str(old_lnk), str(cfg / "full-fat.ico")]
     assert cli.main(["uninstall", "--yes"]) == 0
-    assert not old_lnk.exists() and not (cfg / "full-fat.ico").exists()
+    assert not old_lnk.exists() and not (cfg / "full-fat.ico").exists() and not old_script.exists()
 
 
 def test_the_windows_installer_checks_for_an_open_full_fat_before_installing():

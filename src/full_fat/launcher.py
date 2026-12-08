@@ -9,9 +9,10 @@
   cmd.exe asks "Terminate batch job (Y/N)?" when a program it runs ends after a Ctrl+C, and Ctrl+C is how a
   reply is stopped in the chat. Full Fat sets the window's code page and title and waits for a key after an
   error itself (cli.own_window). If the shortcut can't be made, "Full Fat.cmd" goes on the Desktop; it starts
-  Full Fat in a window of its own with `start` and ends, so it doesn't ask either. Neither holds the chat
-  folder: `launch` takes the one setup recorded, so no folder name can trip up the shortcut's or cmd.exe's
-  rules (% signs, a trailing backslash).
+  Full Fat in a window of its own with `start` and ends, so it doesn't ask either. The same script also stays
+  in Full Fat's own folder, where older versions' shortcut pointed, so an icon pinned to the taskbar or Start
+  from an older version keeps working. None of them holds the chat folder: `launch` takes the one setup
+  recorded, so no folder name can trip up the shortcut's or cmd.exe's rules (% signs, a trailing backslash).
 - Linux: "Full Fat.desktop" (Terminal=true) on the Desktop, full-fat.desktop in the applications menu, with
   Icon= the carton installed in ~/.local/share/icons/hicolor/<size>/apps/full-fat.png.
 Each one runs `full-fat launch`, which checks JASP before starting the chat.
@@ -120,10 +121,14 @@ def windows_command(cmd: list[str]) -> list[str]:
 def windows_script(cmd: list[str]) -> str:
     """The Desktop "Full Fat.cmd", for when the shortcut can't be made. `start` opens Full Fat in a window of its
     own and this script ends at once, so Command Prompt never waits on the chat and never asks "Terminate batch
-    job (Y/N)?" after a Ctrl+C. In a batch file %% is a percent sign, so a % in a path stays as it is."""
+    job (Y/N)?" after a Ctrl+C. In a batch file %% is a percent sign, so a % in a path stays as it is. cmd.exe
+    reads each line of a batch file in the window's code page when it gets to it, so chcp 65001 first makes it
+    read the rest as UTF-8 (the file is UTF-8): a path such as C:\\Users\\Jürgen stays intact. The window it
+    changes closes when the script ends; Full Fat sets up its own window (cli.own_window)."""
     args = " ".join('"' + c.replace("%", "%%") + '"' for c in windows_command(cmd))
     return ("@echo off\r\n"
             "rem Launcher (made by Full Fat). Double-click to start a chat about what is open in JASP.\r\n"
+            "chcp 65001 >nul\r\n"
             f'start "{NAME}" {args}\r\n')
 
 
@@ -313,6 +318,9 @@ def set_mac_icon(path: Path) -> bool:
     return r.returncode == 0 and r.stdout.strip() == "true"
 
 
+# TargetPath: WScript.Shell saves a target with %NAME% in it as one Windows expands when the shortcut starts,
+# so a user folder whose name holds such a pair could point elsewhere. The program's path was in the shortcut
+# (through the old script) before too, so this is no new risk; the arguments hold no paths at all.
 SHORTCUT_PS = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:FULL_FAT_LNK); "
                "$s.TargetPath = $env:FULL_FAT_TARGET; $s.Arguments = $env:FULL_FAT_ARGS; "
                "$s.WorkingDirectory = $env:FULL_FAT_DIR; "
@@ -396,7 +404,14 @@ def create(folder: Path, desktop: Path | None = None, recorded: Iterable[str | P
 def _create_windows(cmd: list[str], folder: Path, desktop: Path, recorded: set[str], made: list[Path],
                     left: list[Path]) -> None:
     """The shortcut with the carton on the Desktop (its icon in Full Fat's own folder), or, if the shortcut
-    can't be made, the script on the Desktop. folder is not written into either (see the top)."""
+    can't be made, the script on the Desktop. The script also goes into Full Fat's own folder, for icons that an
+    older version made and the user pinned (see the top). folder is not written into any of them."""
+    data = windows_script(cmd).encode("utf-8")
+    old_target = state.config_dir() / f"{NAME}.cmd"
+    with contextlib.suppress(OSError):
+        if not _taken(old_target, recorded):  # never another name: only this path is pinned anywhere
+            _write_file(old_target, data)
+            made.append(old_target)
     icon = None
     with contextlib.suppress(OSError):
         icon = _write_icon("full-fat.ico", state.config_dir() / "full-fat.ico")
@@ -414,5 +429,5 @@ def _create_windows(cmd: list[str], folder: Path, desktop: Path, recorded: set[s
             icon.unlink()
     p = _free_path(desktop / f"{NAME}.cmd", recorded, left)
     if p:
-        _write_file(p, windows_script(cmd).encode("utf-8"))
+        _write_file(p, data)
         made.append(p)
