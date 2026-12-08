@@ -44,6 +44,32 @@
             Select-Object -First 1
     }
 
+    # uv writes UTF-8; PowerShell reads a program's output in the console's code page, which garbles a folder
+    # whose name has accented letters. So read it as UTF-8 (the ISE has no console to set, hence the try)
+    function UvText {
+        $oldEncoding = $null
+        try { $oldEncoding = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+        try { & $UV @args }
+        finally { if ($oldEncoding) { try { [Console]::OutputEncoding = $oldEncoding } catch { } } }
+    }
+    # Is Full Fat open in a window (a chat running there)? Then its full-fat.exe and its Python are in use, and
+    # Windows can't replace a program while it runs, so uv would stop with "Access is denied"
+    function FullFatRunning {
+        $tools = UvText tool dir
+        if ($LASTEXITCODE -ne 0 -or -not $tools) { return $false }
+        $bins = UvText tool dir --bin
+        if ($LASTEXITCODE -ne 0 -or -not $bins) { return $false }
+        $exe = PathIn ([string]$bins).Trim() "full-fat.exe"
+        $toolEnv = PathIn ([string]$tools).Trim() "full-fat\"
+        $open = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+            $path = $null
+            try { $path = $_.Path } catch { }
+            $path -and (($exe -and $path -eq $exe) -or
+                ($toolEnv -and $path.StartsWith($toolEnv, [StringComparison]::OrdinalIgnoreCase)))
+        }
+        [bool]$open
+    }
+
     Say "Installing Full Fat"
 
     # 1. uv
@@ -66,17 +92,17 @@
     }
 
     # 2. Full Fat (+ Python if needed)
+    if (FullFatRunning) {
+        Fail "Full Fat is still open in another window (perhaps a chat). Close that window, then run this again."
+    }
     Say "Installing Full Fat (Python $Python is downloaded if needed)"
     & $UV tool install --force --python $Python $Source
-    if ($LASTEXITCODE -ne 0) { Fail "installing Full Fat failed (see above)" }
+    if ($LASTEXITCODE -ne 0) {
+        Fail "installing Full Fat failed (see above). If Full Fat is open in another window, close it and run this again."
+    }
     # Best effort, like install.sh: Full Fat is started by its full path below, and its icon does not need PATH
     try { & $UV tool update-shell 2>&1 | Out-Null } catch { }
-    # uv writes UTF-8; PowerShell reads a program's output in the console's code page, which garbles a folder
-    # whose name has accented letters. So read it as UTF-8 (the ISE has no console to set, hence the try)
-    $oldEncoding = $null
-    try { $oldEncoding = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
-    try { $Bin = & $UV tool dir --bin }
-    finally { if ($oldEncoding) { try { [Console]::OutputEncoding = $oldEncoding } catch { } } }
+    $Bin = UvText tool dir --bin
     if ($LASTEXITCODE -ne 0 -or -not $Bin) { Fail "uv could not say where it installed Full Fat (see above)" }
     $FF = [IO.Path]::Combine(([string]$Bin).Trim(), "full-fat.exe")
     if (-not (Test-Path -LiteralPath $FF)) { Fail "Full Fat was installed but $FF is missing" }

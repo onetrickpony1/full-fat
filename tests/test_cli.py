@@ -1316,3 +1316,11 @@ def test_setup_replaces_an_older_windows_icon_and_its_script(env, monkeypatch):
     assert state.load()["launchers"] == [str(old_lnk), str(cfg / "full-fat.ico")]
     assert cli.main(["uninstall", "--yes"]) == 0
     assert not old_lnk.exists() and not (cfg / "full-fat.ico").exists()
+
+
+def test_the_windows_installer_checks_for_an_open_full_fat_before_installing():
+    """Windows can't replace a running full-fat.exe, so uv would fail with only "Access is denied" (#45). This
+    only checks the order in the script; CI's installer job runs it."""
+    text = (Path(__file__).parent.parent / "install.ps1").read_text(encoding="utf-8")
+    assert text.index("if (FullFatRunning)") < text.index("tool install --force")
+    assert "Close that window" in text

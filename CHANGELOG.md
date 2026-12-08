@@ -169,6 +169,9 @@
 - **A Claude Code installed with npm on Windows opens in the browser again.** Windows starts npm's Claude Code
   through Command Prompt, so Full Fat waited for the browser link under the wrong program and never opened the
   chat in the browser. It now finds the chat by its folder and start time.
+- **Running the Windows install line while a chat is open says to close it first.** Windows can't replace a
+  program that is running, so the installer stopped with only uv's "Access is denied" error. It now checks for
+  an open Full Fat before installing and asks you to close that window, and the failure message says the same.
 - **Setup no longer writes over your own "Full Fat" icon.** A file you made at the name Full Fat uses for its
   icon (on the Desktop or in the applications menu) was replaced, and uninstall later deleted it. If that name
   was a link, the file it pointed to was overwritten. Full Fat now replaces only an icon it made and recorded,
