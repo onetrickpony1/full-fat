@@ -40,7 +40,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
 - **Launchers are only removed or replaced if the state key `launchers` records them** and they still hold
   Full Fat's mark (`launcher.MARKS`; a Windows `.lnk` holds it in its UTF-16 description). Icon pictures
   Full Fat installs (Linux hicolor PNGs, the Windows `.ico`) are recorded there too and removed only while they
-  are byte for byte Full Fat's. Never look for launchers by name.
+  are byte for byte Full Fat's. Never look for launchers by name. Setup follows the same rule when it writes:
+  anything else at a launcher's name (the user's own file, an unrecorded one, a link) is left alone with a plain
+  message and the launcher takes the next free name (`Full Fat 2`, `full-fat-2.desktop`, `launcher._free_path`).
+  Every file goes through a temporary file and `os.replace` (`launcher._write_file`), never through a link.
 - Plain English in every message a user sees. No "MCP", "RPC" or "config" in setup messages (README Notes and
   code comments may use them).
 

@@ -13,16 +13,21 @@ Each one runs `full-fat launch`, which checks JASP before starting the chat.
 
 The icon files come with Full Fat (src/full_fat/icons, built by assets/icon/build.py). Everything create()
 writes is recorded in Full Fat's state, and remove() deletes a file only while it still holds Full Fat's mark
-(a launcher) or is byte for byte one of Full Fat's icons.
+(a launcher) or is byte for byte one of Full Fat's icons. create() replaces a launcher only if the state records
+it and it still holds the mark. Anything else at that name (the user's own file, a link) is left alone and the
+launcher gets the next free name ("Full Fat 2"). Files are written to a temporary file and moved into place, so
+a link is never written through.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
-import stat
 import subprocess
 import sys
+import tempfile
+from collections.abc import Iterable
 from importlib import resources
 from pathlib import Path
 
@@ -156,16 +161,60 @@ def is_icon_file(path: str | Path) -> bool:
     return Path(path).suffix.lower() in ICON_SUFFIXES
 
 
+def _mode(executable: bool) -> int:
+    umask = os.umask(0)
+    os.umask(umask)
+    return (0o777 if executable else 0o666) & ~umask
+
+
+def _write_file(dest: Path, data: bytes, executable: bool = False) -> None:
+    """Write through a new temporary file that then replaces dest, so a link at dest is replaced, not followed."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".full-fat-tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, _mode(executable))
+        os.replace(tmp, dest)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def _taken(path: Path, recorded: set[str]) -> bool:
+    """Is there something at path that Full Fat may not replace? Only a launcher that Full Fat's state records
+    and that still holds Full Fat's mark may be replaced."""
+    if not os.path.lexists(path):
+        return False
+    if path.is_symlink() or not path.is_file() or str(path) not in recorded:
+        return True
+    try:
+        return not is_ours(path)
+    except OSError:
+        return True
+
+
+def _free_path(path: Path, recorded: set[str], left: list[Path]) -> Path | None:
+    """path, or the next free "<name> 2" up to "<name> 9" when something that isn't Full Fat's is there (it is
+    added to left). None if every name is taken."""
+    sep = " " if " " in path.stem else "-"
+    for n in range(1, 10):
+        p = path if n == 1 else path.with_name(f"{path.stem}{sep}{n}{path.suffix}")
+        if not _taken(p, recorded):
+            return p
+        if n == 1:
+            left.append(path)
+    return None
+
+
 def _write_icon(name: str, dest: Path) -> Path:
     data = icon_bytes(name)
     if dest.exists() and not dest.is_symlink() and dest.read_bytes() == data:
         return dest
-    if dest.exists() and (dest.is_symlink() or not is_ours(dest)):
+    if os.path.lexists(dest) and (dest.is_symlink() or not dest.is_file() or not is_ours(dest)):
         raise OSError(f"{dest} is not Full Fat's")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".full-fat-tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, dest)
+    _write_file(dest, data)
     return dest
 
 
@@ -216,20 +265,24 @@ def make_shortcut(lnk: Path, target: Path, folder: Path, icon: Path) -> bool:
     return r.returncode == 0 and lnk.is_file()
 
 
-def create(folder: Path, desktop: Path | None = None) -> list[Path]:
-    """Write the launcher(s). Returns the files written."""
+def create(folder: Path, desktop: Path | None = None, recorded: Iterable[str | Path] = (),
+           made: list[Path] | None = None, left: list[Path] | None = None) -> list[Path]:
+    """Write the launcher(s). Returns the files written, which are also added to made as they are written (so a
+    caller still knows them when a later step fails). recorded: the files Full Fat's state records, the only ones
+    that may be replaced. left gets the paths that were in the way and left alone."""
     desktop = desktop or desktop_dir()
     cmd = full_fat_command()
-    made: list[Path] = []
+    made = [] if made is None else made
+    left = [] if left is None else left
+    rec = {str(x) for x in recorded}
     if sys.platform.startswith("win"):
-        made += _create_windows(cmd, folder, desktop)
+        _create_windows(cmd, folder, desktop, rec, made, left)
     elif sys.platform == "darwin":
-        p = desktop / f"{NAME}.command"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(mac_script(cmd, folder), encoding="utf-8")
-        p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        set_mac_icon(p)
-        made.append(p)
+        p = _free_path(desktop / f"{NAME}.command", rec, left)
+        if p:
+            _write_file(p, mac_script(cmd, folder).encode("utf-8"), executable=True)
+            made.append(p)
+            set_mac_icon(p)
     else:
         data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
         icon = LINUX_ICON
@@ -243,36 +296,44 @@ def create(folder: Path, desktop: Path | None = None) -> list[Path]:
         for p in (desktop / f"{NAME}.desktop", apps / "full-fat.desktop"):
             if p.parent == desktop and not desktop.is_dir():
                 continue
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(text, encoding="utf-8")
-            p.chmod(p.stat().st_mode | stat.S_IXUSR)
+            p = _free_path(p, rec, left)
+            if p is None:
+                continue
+            _write_file(p, text.encode("utf-8"), executable=True)
+            made.append(p)
             try:  # GNOME asks before running untrusted desktop files
                 subprocess.run(["gio", "set", str(p), "metadata::trusted", "true"],
                                capture_output=True, timeout=5)
             except (OSError, subprocess.SubprocessError):
                 pass
-            made.append(p)
         made += icons
     return made
 
 
-def _create_windows(cmd: list[str], folder: Path, desktop: Path) -> list[Path]:
+def _create_windows(cmd: list[str], folder: Path, desktop: Path, recorded: set[str], made: list[Path],
+                    left: list[Path]) -> None:
     """The shortcut with the carton on the Desktop and the script in Full Fat's own folder, or, if the shortcut
     can't be made, the script on the Desktop."""
-    def write(p: Path) -> Path:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "w", encoding="utf-8", newline="") as f:
-            f.write(windows_script(cmd, folder))
-        return p
+    data = windows_script(cmd, folder).encode("utf-8")
+    script = icon = None
     try:
         icon = _write_icon("full-fat.ico", state.config_dir() / "full-fat.ico")
-        script = write(state.config_dir() / f"{NAME}.cmd")
+        script = _free_path(state.config_dir() / f"{NAME}.cmd", recorded, left)
+        if script:
+            _write_file(script, data)
     except OSError:
-        return [write(desktop / f"{NAME}.cmd")]
-    lnk = desktop / f"{NAME}.lnk"
-    desktop.mkdir(parents=True, exist_ok=True)
-    if make_shortcut(lnk, script, folder, icon):
-        return [lnk, script, icon]
+        script = None
+    lnk = _free_path(desktop / f"{NAME}.lnk", recorded, left) if script and icon else None
+    if lnk:  # a free name, so the shortcut tool never opens and saves a shortcut that isn't Full Fat's
+        desktop.mkdir(parents=True, exist_ok=True)
+        if make_shortcut(lnk, script, folder, icon):
+            made += [lnk, script, icon]
+            return
     for p in (script, icon):
-        p.unlink()
-    return [write(desktop / f"{NAME}.cmd")]
+        if p:
+            with contextlib.suppress(OSError):
+                p.unlink()
+    p = _free_path(desktop / f"{NAME}.cmd", recorded, left)
+    if p:
+        _write_file(p, data)
+        made.append(p)

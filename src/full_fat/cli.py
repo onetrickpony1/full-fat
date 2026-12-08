@@ -289,16 +289,24 @@ def cmd_setup(a, ui: UI) -> int:
     if not a.no_launcher:
         if sys.platform == "darwin":
             ui.say("  If your Mac asks whether Terminal may use your Desktop folder, click Allow.")
+        made: list[Path] = []  # filled as files are written, so a failure halfway still records them
+        left: list[Path] = []
         try:
-            launchers = [str(x) for x in launcher.create(folder)]
+            launcher.create(folder, recorded=st.get("launchers", []), made=made, left=left)
         except OSError:
+            start = len(made)
             try:
-                launchers = [str(x) for x in launcher.create(folder, desktop=Path.home())]
+                launcher.create(folder, desktop=Path.home(), recorded=[*st.get("launchers", []), *made],
+                                made=made, left=left)
                 icon_place = "in your home folder"
+                shown = next((x for x in made[start:] if not launcher.is_icon_file(x)), Path.home())
                 ui.say(f"  Full Fat could not put the icon on the Desktop, so it is in your home folder: "
-                       f"{keep(launchers[0] if launchers else Path.home())}")
+                       f"{keep(shown)}")
             except OSError as e:
                 ui.problem(f"Full Fat could not make the Full Fat icon ({e}).")
+        launchers = list(dict.fromkeys(str(x) for x in made))
+        for x in dict.fromkeys(left):
+            ui.say(f"  There is already a file {keep(x)} that Full Fat did not make, so Full Fat left it alone.")
         for x in launchers:
             if not launcher.is_icon_file(x) and Path(x).parent != state.config_dir():
                 ui.ok(f'"{launcher.NAME}" icon: {keep(x)}')

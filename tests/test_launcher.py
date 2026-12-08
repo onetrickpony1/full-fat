@@ -111,7 +111,8 @@ def test_windows_shortcut_with_the_script_in_full_fats_folder(tmp_path, monkeypa
         return True
     monkeypatch.setattr(launcher, "make_shortcut", shortcut)
     desk = tmp_path / "Desktop"
-    made = launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", desk)
+    made = []
+    launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", desk, set(), made, [])
     lnk, script, ico = made
     assert lnk == desk / "Full Fat.lnk" and script == tmp_path / "cfg" / "Full Fat.cmd"
     assert ico.read_bytes() == launcher.icon_bytes("full-fat.ico")
@@ -122,7 +123,8 @@ def test_windows_shortcut_with_the_script_in_full_fats_folder(tmp_path, monkeypa
 def test_windows_falls_back_to_the_script_on_the_desktop(tmp_path, monkeypatch):
     monkeypatch.setenv("FULL_FAT_CONFIG", str(tmp_path / "cfg"))
     monkeypatch.setattr(launcher, "make_shortcut", lambda *a: False)
-    made = launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", tmp_path / "Desktop")
+    made = []
+    launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", tmp_path / "Desktop", set(), made, [])
     assert made == [tmp_path / "Desktop" / "Full Fat.cmd"]
     assert sorted(p.name for p in (tmp_path / "cfg").iterdir()) == []  # nothing left behind
 
@@ -162,3 +164,80 @@ def test_mac_icon_really_sets(tmp_path):
     f = tmp_path / "Full Fat.command"
     f.write_text("#!/bin/sh\n")
     assert launcher.set_mac_icon(f)
+
+
+# ---------------------------------------------------------------------------- files that aren't Full Fat's
+
+linux_only = pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="the Linux launcher")
+
+
+@linux_only
+def test_linux_leaves_the_users_own_launcher_and_takes_the_next_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    desk = tmp_path / "Desktop"
+    desk.mkdir()
+    theirs = desk / "Full Fat.desktop"
+    theirs.write_text("[Desktop Entry]\nName=My own thing\n")
+    left = []
+    made = launcher.create(tmp_path / "Full Fat", desktop=desk, left=left)
+    assert theirs.read_text() == "[Desktop Entry]\nName=My own thing\n"
+    assert left == [theirs] and made[0] == desk / "Full Fat 2.desktop" and launcher.is_ours(made[0])
+    again = launcher.create(tmp_path / "Full Fat", desktop=desk, recorded=made)  # a rerun reuses its own name
+    assert again[0] == desk / "Full Fat 2.desktop" and not (desk / "Full Fat 3.desktop").exists()
+
+
+@linux_only
+def test_linux_never_writes_through_a_link(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    notes = tmp_path / "notes.txt"
+    notes.write_text("precious")
+    link = tmp_path / "share" / "applications" / "full-fat.desktop"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(notes)
+    made = launcher.create(tmp_path / "Full Fat", desktop=tmp_path, recorded=[str(link)])  # even when recorded
+    assert notes.read_text() == "precious" and link.is_symlink()
+    assert link.with_name("full-fat-2.desktop") in made
+
+
+@linux_only
+def test_linux_replaces_only_recorded_launchers_that_are_still_full_fats(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    entry = tmp_path / "Full Fat.desktop"
+    for text, recorded, replaced in (("old (Full Fat)", True, True), ("old (Full Fat)", False, False),
+                                     ("edited by the user", True, False)):
+        entry.write_text(text)
+        made = launcher.create(tmp_path / "Full Fat", desktop=tmp_path, recorded=[str(entry)] if recorded else [])
+        assert (entry.read_text() != text) == replaced and (entry in made) == replaced
+        for m in made:
+            if m != entry:
+                launcher.remove(m)
+
+
+def test_windows_never_opens_a_shortcut_that_isnt_recorded(tmp_path, monkeypatch):
+    monkeypatch.setenv("FULL_FAT_CONFIG", str(tmp_path / "cfg"))
+    desk = tmp_path / "Desktop"
+    desk.mkdir()
+    theirs = desk / "Full Fat.lnk"
+    theirs.write_bytes(b"L\x00\x00\x00" + "Someone's shortcut".encode("utf-16-le"))
+    seen = []
+
+    def shortcut(lnk, target, folder, icon):
+        seen.append(lnk)
+        lnk.write_bytes(launcher.shortcut_env(lnk, target, folder, icon)["FULL_FAT_DESC"].encode("utf-16-le"))
+        return True
+    monkeypatch.setattr(launcher, "make_shortcut", shortcut)
+    made, left = [], []
+    launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", desk, set(), made, left)
+    assert seen == [desk / "Full Fat 2.lnk"] and made[0] == desk / "Full Fat 2.lnk" and left == [theirs]
+    assert theirs.read_bytes().startswith(b"L\x00\x00\x00S")
+
+
+def test_mac_leaves_the_users_own_command_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(launcher, "set_mac_icon", lambda p: True)
+    theirs = tmp_path / "Full Fat.command"
+    theirs.write_text("#!/bin/sh\necho mine\n")
+    made = launcher.create(tmp_path / "Full Fat", desktop=tmp_path)
+    assert theirs.read_text() == "#!/bin/sh\necho mine\n" and made == [tmp_path / "Full Fat 2.command"]
+    if os.name != "nt":
+        assert made[0].stat().st_mode & stat.S_IXUSR

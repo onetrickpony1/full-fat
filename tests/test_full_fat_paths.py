@@ -149,3 +149,17 @@ def test_configs_keep_spaces():
     home = Path("/Users/a b")
     assert workspace.read_rule(home / "Full Fat", home) == "Read(~/Full Fat/**)"
     assert workspace.read_rule(Path("C:/Users/a b/Full Fat"), Path("/elsewhere")) == "Read(//c/Users/a b/Full Fat/**)"
+
+
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="the Linux launcher")
+def test_setup_leaves_a_users_own_full_fat_icon(home, capsys):
+    h, args = home
+    theirs = h / "Desktop" / "Full Fat.desktop"
+    theirs.write_text("[Desktop Entry]\nName=My own thing\n")
+    assert cli.main(args) == 0
+    assert theirs.read_text() == "[Desktop Entry]\nName=My own thing\n"
+    out = capsys.readouterr().out
+    assert str(theirs) in out and "left it alone" in out
+    assert state.load()["launchers"][0] == str(h / "Desktop" / "Full Fat 2.desktop")
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert theirs.exists() and not (h / "Desktop" / "Full Fat 2.desktop").exists()

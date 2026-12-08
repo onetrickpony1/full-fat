@@ -74,6 +74,10 @@
   window's check missed, so the window closed before you could read its last lines. It now waits for a key, as
   after an error. If you pressed Ctrl+C at any point during the chat, Windows may ask "Terminate batch job
   (Y/N)?" when it ends: answer N to keep the window open.
+- **Setup no longer writes over your own "Full Fat" icon.** A file you made at the name Full Fat uses for its
+  icon (on the Desktop or in the applications menu) was replaced, and uninstall later deleted it. If that name
+  was a link, the file it pointed to was overwritten. Full Fat now replaces only an icon it made and recorded,
+  leaves anything else alone with a message, and calls its own icon "Full Fat 2" instead.
 
 ## 0.1.0 - 2026-11-23
 
