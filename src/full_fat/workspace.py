@@ -484,6 +484,13 @@ class Result:
     removed: list[str] = field(default_factory=list)  # Full Fat's files a rerun no longer writes, deleted
     dropped: list[str] = field(default_factory=list)  # the same but changed by you: kept, no longer Full Fat's
     linked: list[tuple[str, str]] = field(default_factory=list)  # (where a link was, the name it is kept under)
+    # your own files (and links) this run kept under a .old name, as recorded in the manifest's "set_aside":
+    # {"file": where it was, "kept_as": its .old name, "unreadable": True for a JSON file Full Fat couldn't read}
+    set_aside: list[dict] = field(default_factory=list)
+
+
+def _rel(folder: Path, path: Path) -> str:
+    return path.relative_to(folder).as_posix()
 
 
 def _old_path(path: Path, stamp: str) -> Path:
@@ -521,11 +528,15 @@ def _no_links(folder: Path, rel: str, stamp: str, result: Result) -> None:
             old = _old_path(path, stamp)
             os.rename(path, old)
             result.linked.append((str(path), str(old)))
+            result.set_aside.append({"file": _rel(folder, path), "kept_as": _rel(folder, old)})
         elif not os.path.lexists(path):
             return
 
 
-def _load_json(path: Path, result: Result, stamp: str) -> dict:
+def _load_json(folder: Path, rel: str, result: Result, stamp: str) -> dict:
+    """The settings in the file. One that can't be read as JSON (a comment, a trailing comma) is kept under a
+    .old name, and Full Fat starts from nothing: uninstall puts yours back."""
+    path = folder / rel
     if not path.exists():
         return {}
     try:
@@ -537,6 +548,7 @@ def _load_json(path: Path, result: Result, stamp: str) -> dict:
     old = _old_path(path, stamp)
     shutil.copy2(path, old)
     result.kept_old.append(str(old))
+    result.set_aside.append({"file": rel, "kept_as": _rel(folder, old), "unreadable": True})
     return {}
 
 
@@ -577,6 +589,8 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
                 old = _old_path(path, stamp)
                 shutil.copy2(path, old)
                 result.kept_old.append(str(old))
+                if rel not in old_hashes:  # your own file, not one of Full Fat's that you changed
+                    result.set_aside.append({"file": rel, "kept_as": _rel(folder, old)})
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
         new_hashes[rel] = sha(content)
@@ -616,7 +630,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     mcp_path = folder / ".mcp.json"
     _no_links(folder, ".mcp.json", stamp, result)
     mcp_rec = _before_merge(folder, ".mcp.json", manifest)
-    mcp = _load_json(mcp_path, result, stamp)
+    mcp = _load_json(folder, ".mcp.json", result, stamp)
     servers = mcp.get("mcpServers") if isinstance(mcp.get("mcpServers"), dict) else {}
     servers = dict(servers)
     servers["jasp"] = mcp_server(uvx, host, port, connector_url)
@@ -627,7 +641,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     settings_path = folder / ".claude" / "settings.json"
     _no_links(folder, ".claude/settings.json", stamp, result)
     settings_rec = _before_merge(folder, ".claude/settings.json", manifest)
-    settings = _load_json(settings_path, result, stamp)
+    settings = _load_json(folder, ".claude/settings.json", result, stamp)
     rules = plot_rules(plot_dirs, home, platform)
     if isinstance(manifest, dict) and manifest:
         # an earlier Full Fat wrote the model ("claude_model") and, with setdefault, effortLevel "high"
@@ -664,10 +678,60 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
             pass
         result.dropped.append(rel)
 
+    # your own files set aside, by this run and earlier ones (the first one for each place: what was there
+    # before Full Fat), while the copy is still there
+    aside: dict[str, dict] = {}
+    for r in set_aside(folder, manifest) + result.set_aside:
+        if r["file"] not in aside and os.path.lexists(folder / r["kept_as"]):
+            aside[r["file"]] = r
     write_json(manifest_path, {"full_fat": __version__, "jasp_ref": prompts.ref, "persona": persona,
                                 "careful": careful, "host": host, "port": port, "files": new_hashes,
-                                "merged": added})
+                                "merged": added, "set_aside": list(aside.values())})
     return result
+
+
+def _safe_rel(rel) -> bool:
+    if not isinstance(rel, str) or not rel or "\\" in rel:
+        return False
+    parts = Path(rel).parts
+    return not Path(rel).is_absolute() and ".." not in parts and "." not in parts and ":" not in rel
+
+
+def set_aside(folder: Path, manifest: dict) -> list[dict]:
+    """The manifest's records of your own files that setup kept under a .old name (well-formed ones only)."""
+    v = manifest.get("set_aside")
+    out = []
+    for r in v if isinstance(v, list) else []:
+        if isinstance(r, dict) and _safe_rel(r.get("file")) and _safe_rel(r.get("kept_as")):
+            out.append({"file": r["file"], "kept_as": r["kept_as"], **({"unreadable": True}
+                                                                        if r.get("unreadable") is True else {})})
+    return out
+
+
+def link_on_the_way(folder: Path, rel: str) -> bool:
+    """A link (or Windows junction) in a folder between the chat folder and rel."""
+    path = Path(folder)
+    for part in Path(rel).parts[:-1]:
+        path = path / part
+        if path.is_symlink() or _is_junction(path):
+            return True
+    return False
+
+
+def put_back(folder: Path, record: dict) -> bool | None:
+    """Rename your file set aside under a .old name back to its own name, once that is free. True: put back;
+    False: something is at the name again (it stays under the .old name); None: the copy is gone."""
+    folder = Path(folder)
+    path, old = folder / record["file"], folder / record["kept_as"]
+    if not os.path.lexists(old) or link_on_the_way(folder, record["kept_as"]):
+        return None
+    if os.path.lexists(path) or link_on_the_way(folder, record["file"]) or not path.parent.is_dir():
+        return False
+    try:
+        os.rename(old, path)
+    except OSError:
+        return False
+    return True
 
 
 def _before_merge(folder: Path, rel: str, manifest: dict) -> dict:

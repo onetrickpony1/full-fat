@@ -419,8 +419,16 @@ def cmd_setup(a, ui: UI) -> int:
           f"{', careful mode' if careful else ''}).")
     for n in p.notes:
         ui.say("  " + n)
+    own = {str(folder / r["kept_as"]): r for r in res.set_aside}
     for old in res.kept_old:
-        ui.say(f"  You had changed a file Full Fat updates, so your copy is kept as {keep(old)}")
+        r = own.get(old)
+        if r and r.get("unreadable"):
+            ui.say("  Full Fat could not read your own settings file there (it has a mistake in it), so it wrote a "
+                   f"new one. Your own file is kept as {keep(old)}")
+        elif r:
+            ui.say(f"  Full Fat writes its own file at that name, so your own file is kept as {keep(old)}")
+        else:
+            ui.say(f"  You had changed a file Full Fat updates, so your copy is kept as {keep(old)}")
     for was, old in res.linked:
         ui.say(f"  {keep(was)} was a link, so Full Fat did not write through it. The link is kept as {keep(old)} "
                "and what it points to is unchanged.")
@@ -1115,6 +1123,14 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
     # settings files Full Fat merged into: only its own entries come out, the file goes only when that leaves
     # nothing of yours
     rest, links = workspace.unmerge(folder, m)
+    # your own files setup kept under a .old name: put back once Full Fat's file at that name is gone. For a
+    # settings file setup could not read, Full Fat's own one goes then, unless you have added to it since.
+    aside = sorted(workspace.set_aside(folder, m), key=lambda r: r["file"].count("/"), reverse=True)
+    aside = [r for r in aside if os.path.lexists(folder / r["kept_as"])]
+    for r in aside:
+        u = rest.get(r["file"]) if r.get("unreadable") else None
+        if u is not None and not u.data:
+            rest[r["file"]] = workspace.Unmerged(u.data, True, u.changed)
     ours, changed = [folder / rel for rel, u in rest.items() if u.delete], []
     write_back = {folder / rel: u.data for rel, u in rest.items() if not u.delete and u.changed}
     for rel, digest in files.items():
@@ -1124,7 +1140,8 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
         if p.is_file() and not p.is_symlink() and folder.resolve() in p.resolve().parents:
             text = p.read_text(encoding="utf-8", errors="replace")
             (ours if workspace.sha(text) == digest else changed).append(p)
-    listed = {folder / rel for rel in files} | {folder / workspace.MANIFEST} | set(plots.copies(folder))
+    listed = ({folder / rel for rel in files} | {folder / workspace.MANIFEST} | set(plots.copies(folder))
+              | {folder / r["kept_as"] for r in aside})
     # a system file is nobody's only in the chat folder or a folder holding Full Fat's own files
     made_dirs = {str(folder): True, str(plots.Copier([], folder).dest): True}
     for p in [q for q in listed if q != folder]:
@@ -1143,8 +1160,12 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
     other += len(changed) + sum(1 for u in rest.values() if not u.delete)
     if other:
         ui.say(f"  The chat folder also has {other} other file(s), folder link(s) or changed file(s). They are kept.")
-    if write_back:
-        names = " and ".join(p.relative_to(folder).as_posix() for p in write_back)
+    if aside:
+        ui.say(f"  Full Fat had kept {len(aside)} of your own file(s) under a .old name. They are put back "
+               "where Full Fat's file is gone.")
+    mine = [p for p, left in write_back.items() if left]
+    if mine:
+        names = " and ".join(p.relative_to(folder).as_posix() for p in mine)
         ui.say(f"  Your own entries in {names} are kept. Only Full Fat's entries come out.")
     for rel in links:
         ui.say(f"  {keep(folder / rel)} is a link to a file elsewhere, so Full Fat's entry for JASP was left in it.")
@@ -1173,6 +1194,13 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
                 d.rmdir()
         except OSError:
             pass
+    for r in aside:  # the deepest first, so nothing is put back through a link put back before it
+        back = workspace.put_back(folder, r)
+        if back:
+            ui.ok(f"Put back your own {keep(folder / r['file'])}")
+        elif back is False:
+            ui.say(f"  Your own {keep(folder / r['file'])} stays as {keep(folder / r['kept_as'])}, because there "
+                   "is a file at its name again.")
     if folder.exists():
         ui.ok(f"Removed Full Fat's files. {keep(folder)} still has your own files, so it was kept.")
     else:

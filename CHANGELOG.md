@@ -33,6 +33,13 @@
   you set earlier". Only a version you type, or one saved as typed, is kept as typed now. An old version that is
   still needed stays saved under its old key, so setup, doctor and launch keep working and it drops away once JASP
   passes it.
+- **Uninstall puts back your own files that setup set aside.** In a folder that already had an `AGENTS.md`, a
+  linked `CLAUDE.md` or a Codex settings file, setup keeps yours under a `.old-<date>` name, and uninstall left
+  them there, so the project lost its instructions. A settings file setup couldn't read (a comment or a trailing
+  comma) was left as Full Fat's empty `{}`, and uninstall said your own entries were kept. Setup now records the
+  files it sets aside, and uninstall renames each back once Full Fat's file at that name is gone (Full Fat's
+  empty settings file goes first). It mentions kept entries only when there are some, and on a first setup the
+  message says your own file is kept, not that you changed one of Full Fat's.
 - **Setup after an uninstall no longer overwrites files you changed.** Uninstall keeps Full Fat's files that
   you changed, and a later setup took the folder for one made by Full Fat's old setup script: the Codex settings
   file and `/annotate` still carry text that script's files had. So setup used the folder without asking (also

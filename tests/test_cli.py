@@ -759,6 +759,94 @@ def test_uninstall_keeps_the_users_own_settings_entries(env, capsys, monkeypatch
         capsys.readouterr().out.split())
 
 
+def tree(folder):
+    return {p.relative_to(folder).as_posix(): ("->" + os.readlink(p) if p.is_symlink() else
+                                              p.read_text() if p.is_file() else "/") for p in folder.rglob("*")}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
+def test_uninstall_puts_back_your_own_files_setup_set_aside(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    (ws / ".codex").mkdir(parents=True)
+    (ws / "AGENTS.md").write_text("# my project rules\n")
+    (ws / "CLAUDE.md").symlink_to("AGENTS.md")
+    (ws / ".codex" / "config.toml").write_text('model = "o3"\n')
+    (ws / "data.csv").write_text("a,b\n")
+    before = tree(ws)
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert out.count("Full Fat writes its own file at that name, so your own file is kept as") == 2
+    assert f"kept as {ws / 'AGENTS.md.old-'}" in out and f"kept as {ws / '.codex' / 'config.toml.old-'}" in out
+    assert "You had changed a file" not in out
+    assert cli.main(setup_args(tmp_path, conf)) == 0  # a rerun keeps the record
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert tree(ws) == before
+    out = " ".join(capsys.readouterr().out.split())
+    assert f"Put back your own {ws / 'CLAUDE.md'}" in out and "other file(s)" in out
+    assert "Your own entries" not in out
+
+
+def test_uninstall_leaves_a_file_set_aside_when_its_name_is_taken_again(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "AGENTS.md").write_text("# my project rules\n")
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
+    (ws / "AGENTS.md").write_text("I changed Full Fat's\n")
+    assert cli.main(["uninstall", "--yes"]) == 0
+    olds = list(ws.glob("AGENTS.md.old-*"))
+    assert len(olds) == 1 and olds[0].read_text() == "# my project rules\n"
+    assert (ws / "AGENTS.md").read_text() == "I changed Full Fat's\n"
+    assert f"Your own {ws / 'AGENTS.md'} stays as {olds[0]}" in " ".join(capsys.readouterr().out.split())
+
+
+def test_uninstall_puts_back_settings_files_setup_could_not_read(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    (ws / ".claude").mkdir(parents=True)
+    (ws / ".mcp.json").write_text('{"mcpServers": {"mine": {"command": "x"}},}\n')  # a trailing comma
+    (ws / ".claude" / "settings.json").write_text('// my settings\n{"model": "sonnet"}\n')
+    before = tree(ws)
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert out.count("Full Fat could not read your own settings file there (it has a mistake in it), so it wrote "
+                     "a new one. Your own file is kept as") == 2
+    assert f"kept as {ws / '.mcp.json.old-'}" in out
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert tree(ws) == before
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Your own entries" not in out and "Put back your own" in out
+
+
+def test_uninstall_keeps_both_when_you_added_to_full_fats_settings_since(env, monkeypatch):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".mcp.json").write_text("{,}\n")
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
+    mcp = json.loads((ws / ".mcp.json").read_text())
+    mcp["mcpServers"]["new"] = {"command": "y"}
+    (ws / ".mcp.json").write_text(json.dumps(mcp))
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert json.loads((ws / ".mcp.json").read_text()) == {"mcpServers": {"new": {"command": "y"}}}
+    assert [p.read_text() for p in ws.glob(".mcp.json.old-*")] == ["{,}\n"]
+
+
+def test_uninstall_puts_back_only_inside_the_chat_folder(env):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    (tmp_path / "outside.txt").write_text("not Full Fat's business")
+    m = json.loads((ws / ".full-fat.json").read_text())
+    m["set_aside"] = [{"file": "../moved.txt", "kept_as": "../outside.txt"},
+                      {"file": "x.txt", "kept_as": str(tmp_path / "outside.txt")}]
+    (ws / ".full-fat.json").write_text(json.dumps(m))
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert (tmp_path / "outside.txt").read_text() == "not Full Fat's business"
+    assert not (tmp_path / "moved.txt").exists() and not ws.exists()
+
+
 def codex_setup_args(tmp_path, conf, monkeypatch):
     codex = tmp_path / "bin" / "codex"
     codex.write_text("")

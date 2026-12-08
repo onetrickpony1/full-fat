@@ -32,6 +32,12 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   as `<name>.old-<date>` (a free name: `-2`, `-3` within one second). Setup never writes through a link: a linked
   file or folder on the way to a file it writes is renamed to such a name (`workspace._no_links`), so a
   `CLAUDE.md` linked to `AGENTS.md` or a shared `.claude` stays as it is (a Windows junction counts as a link).
+  A JSON settings file that isn't valid JSON is kept the same way and Full Fat starts from `{}`. Each of the
+  user's own files set aside like this (not a changed Full Fat file) is recorded in the manifest's `set_aside`
+  (`file`, `kept_as`, `unreadable`; the first record per name is kept over reruns). Uninstall renames each back
+  (`workspace.put_back`, deepest first, never through a link, only names inside the folder) once nothing is at
+  its name: after Full Fat's file there was deleted, or for an unreadable JSON file after Full Fat's own file
+  there is deleted because nothing of the user's is left in it. Otherwise the copy stays with a line saying so.
   `.full-fat.json` holds the hashes of what Full Fat wrote. A rerun keeps listing
   `CLAUDE.md` while its hash matches (a copy equal to the template only in a 0.1.0 folder: manifest without
   `merged` and without `CLAUDE.md`; never on a first setup, where an `@AGENTS.md` file is the user's). It
