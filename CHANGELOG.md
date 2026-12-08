@@ -105,6 +105,10 @@
   `CLAUDE.md`, and a persona or `/annotate` command that the newer JASP no longer has, so uninstall left them
   and the chat folder. Setup now keeps track of them, and removes its own files that it no longer writes
   (unless you changed them).
+- **Uninstall keeps your own entries in `.mcp.json` and `.claude/settings.json`.** Full Fat adds its entries
+  to these files, but uninstall deleted them whole, with your own servers, hooks and rules in them. Uninstall
+  now takes out only Full Fat's entries, keeps any of its values you changed, and deletes a file only when
+  nothing of yours is left in it.
 
 ## 0.1.0 - 2026-11-23
 

@@ -282,6 +282,120 @@ def merge_claude_settings(old: dict, careful: bool, read_rules: list[str], model
     return out
 
 
+# What Full Fat adds to the JSON settings files it merges into, so uninstall can take out only that. The
+# manifest's "merged" maps each file to {dotted key: value}. For these list keys the value is the list of items
+# Full Fat added. For every other key it is the whole value, taken out only while it is unchanged.
+LIST_KEYS = ("enabledMcpjsonServers", "permissions.allow", "permissions.ask", "permissions.deny")
+SCALAR_KEYS = ("env.MAX_MCP_OUTPUT_TOKENS", "permissions.defaultMode")
+_MISSING = object()
+
+
+def _get(data, key: str):
+    for part in key.split("."):
+        if not isinstance(data, dict) or part not in data:
+            return _MISSING
+        data = data[part]
+    return data
+
+
+def settings_added(before: dict, merged: dict, careful: bool, read_rules: list[str], old_added: dict) -> dict:
+    """What this run's merge adds to .claude/settings.json. Something already there counts as Full Fat's only
+    when an earlier run recorded it as added."""
+    fresh = merge_claude_settings({}, careful, read_rules)
+    added: dict = {}
+    for key in LIST_KEYS:
+        had = _get(before, key)
+        had = had if isinstance(had, list) else []
+        old = old_added.get(key) if isinstance(old_added.get(key), list) else []
+        added[key] = [x for x in _get(fresh, key) if x not in had or x in old]
+    for key in SCALAR_KEYS:
+        had, now = _get(before, key), _get(merged, key)
+        if now == _get(fresh, key) and (had is _MISSING or (key in old_added and old_added[key] == had)):
+            added[key] = now
+    return added
+
+
+def guess_added(rel: str, data: dict) -> dict:
+    """For a manifest from before Full Fat recorded what it added: the entries in the file that Full Fat
+    writes."""
+    if rel == ".mcp.json":
+        server = _get(data, "mcpServers.jasp")
+        return {} if server is _MISSING else {"mcpServers.jasp": server}
+    fresh = merge_claude_settings({}, False, [])
+    added: dict = {}
+    for key in LIST_KEYS:
+        items = _get(data, key)
+        if isinstance(items, list):
+            added[key] = [x for x in items if isinstance(x, str) and (
+                x == "jasp" if key == "enabledMcpjsonServers" else
+                x in BLOCKED_CLAUDE_TOOLS if key == "permissions.deny" else
+                x.startswith("mcp__jasp") or (key == "permissions.allow" and x.startswith("Read(")
+                                              and "JASP" in x and "temp" in x))]
+    for key in SCALAR_KEYS:
+        if _get(data, key) == _get(fresh, key):
+            added[key] = _get(fresh, key)
+    return added
+
+
+def undo_merge(data: dict, added: dict) -> dict:
+    """The file's settings without what Full Fat added. Values you changed stay. Tables left empty go too."""
+    out = json.loads(json.dumps(data))
+    for key, value in added.items():
+        *parents, last = key.split(".")
+        chain, node = [], out
+        for part in parents:
+            if not isinstance(node.get(part), dict):
+                node = None
+                break
+            chain.append((node, part))
+            node = node[part]
+        if node is None or last not in node:
+            continue
+        if key in LIST_KEYS:
+            if not isinstance(node[last], list) or not isinstance(value, list):
+                continue
+            node[last] = [x for x in node[last] if x not in value]
+            if node[last]:
+                continue
+        elif node[last] != value:
+            continue
+        del node[last]
+        for parent, part in reversed(chain):
+            if parent[part]:
+                break
+            del parent[part]
+    return out
+
+
+def unmerge(folder: Path, manifest: dict) -> dict[str, dict]:
+    """For each JSON settings file Full Fat merged into: what is left once Full Fat's part is taken out ({}:
+    nothing, so the file can go). A file that is gone, not a plain file in the folder, or not readable JSON is
+    left out, and so is a file from before Full Fat recorded what it added that has changed since."""
+    folder = Path(folder)
+    merged = manifest.get("merged") if isinstance(manifest.get("merged"), dict) else {}
+    files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
+    out: dict[str, dict] = {}
+    for rel in (".mcp.json", ".claude/settings.json"):
+        path = folder / rel
+        if not _inside(folder, path):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+            data = json.loads(text)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if isinstance(merged.get(rel), dict):
+            added = merged[rel]
+        elif files.get(rel) == sha(text):
+            added = guess_added(rel, data)
+        else:
+            continue
+        out[rel] = undo_merge(data, added)
+    return out
+
+
 def annotate_md(prompts: Prompts) -> str | None:
     return None if prompts.annotate is None else template("annotate-head.md") + prompts.annotate + "\n"
 
@@ -371,12 +485,15 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     write_text(".codex/config.toml", codex_config(uvx, host, port, careful, connector_url))
 
     # JSON settings: merged, so anything else in them stays
+    old_merged = manifest.get("merged") if isinstance(manifest, dict) else None
+    old_merged = old_merged if isinstance(old_merged, dict) else {}
     mcp_path = folder / ".mcp.json"
     mcp = _load_json(mcp_path, result, stamp)
-    servers = dict(mcp.get("mcpServers") or {})
+    servers = mcp.get("mcpServers") if isinstance(mcp.get("mcpServers"), dict) else {}
+    servers = dict(servers)
     servers["jasp"] = mcp_server(uvx, host, port, connector_url)
     mcp["mcpServers"] = servers
-    _write_json(mcp_path, mcp)
+    write_json(mcp_path, mcp)
     result.written.append(".mcp.json")
 
     settings_path = folder / ".claude" / "settings.json"
@@ -390,7 +507,15 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
         model_ours = settings.get("model") == "opus"
         effort_ours = False
     merged = merge_claude_settings(settings, careful, rules, model_ours, effort_ours)
-    _write_json(settings_path, merged)
+    if isinstance(old_merged.get(".claude/settings.json"), dict):
+        old_added = old_merged[".claude/settings.json"]
+    elif ".claude/settings.json" in old_hashes:  # a manifest from before Full Fat recorded what it added
+        old_added = guess_added(".claude/settings.json", settings)
+    else:
+        old_added = {}
+    added = {".mcp.json": {"mcpServers.jasp": servers["jasp"]},
+             ".claude/settings.json": settings_added(settings, merged, careful, rules, old_added)}
+    write_json(settings_path, merged)
     result.written.append(".claude/settings.json")
     new_hashes[".claude/settings.json"] = sha(_json_text(merged))
     new_hashes[".mcp.json"] = sha(_json_text(mcp))
@@ -406,8 +531,9 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
             result.removed.append(rel)
             _remove_empty_parents(folder, path)
 
-    _write_json(manifest_path, {"full_fat": __version__, "jasp_ref": prompts.ref, "persona": persona,
-                                "careful": careful, "host": host, "port": port, "files": new_hashes})
+    write_json(manifest_path, {"full_fat": __version__, "jasp_ref": prompts.ref, "persona": persona,
+                                "careful": careful, "host": host, "port": port, "files": new_hashes,
+                                "merged": added})
     return result
 
 
@@ -436,7 +562,7 @@ def _json_text(data: dict) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
-def _write_json(path: Path, data: dict) -> None:
+def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(_json_text(data))

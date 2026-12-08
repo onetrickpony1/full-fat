@@ -80,7 +80,8 @@ Start a chat now? [Y/n]
   without asking, as in JASP's own assistant. Writing a report or an annotation, recombining results and
   loading a data file ask first. `--careful` makes it ask before every change to JASP.
 - **`full-fat doctor`** checks everything and says how to fix each problem. `full-fat uninstall` removes the
-  icon and the files Full Fat made in the chat folder, and puts JASP's setting back.
+  icon and the files Full Fat made in the chat folder, and puts JASP's setting back. In `.mcp.json` and
+  `.claude/settings.json` it takes out only Full Fat's entries, so your own servers, hooks and rules stay.
 - **Safe to run again.** It updates the chat folder without deleting anything you put there.
 
 ## Install

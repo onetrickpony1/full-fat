@@ -743,8 +743,9 @@ def cmd_doctor(a, ui: UI) -> int:
 # ---------------------------------------------------------------------------- uninstall
 
 def remove_chat_folder(folder: Path, ui: UI) -> None:
-    """Delete what Full Fat wrote into the chat folder (the files its manifest lists, unchanged), then the
-    folder if nothing else is left. Never a folder without Full Fat's manifest."""
+    """Delete what Full Fat wrote into the chat folder (the files its manifest lists, unchanged, and its own
+    entries in the settings files it merged into), then the folder if nothing else is left. Never a folder
+    without Full Fat's manifest."""
     if not folder.is_dir():
         return
     m = workspace.read_manifest(folder)
@@ -752,8 +753,14 @@ def remove_chat_folder(folder: Path, ui: UI) -> None:
         ui.say(f"  {keep(folder)} was not made by Full Fat (it has no {workspace.MANIFEST}), so it was left alone.")
         return
     files = m.get("files") if isinstance(m.get("files"), dict) else {}
-    ours, changed = [], []
+    # settings files Full Fat merged into: only its own entries come out, the file goes only when that leaves
+    # nothing of yours
+    rest = workspace.unmerge(folder, m)
+    ours, changed = [folder / rel for rel, left in rest.items() if not left], []
+    write_back = {folder / rel: left for rel, left in rest.items() if left}
     for rel, digest in files.items():
+        if rel in rest:
+            continue
         p = folder / rel
         if p.is_file() and not p.is_symlink() and folder.resolve() in p.resolve().parents:
             text = p.read_text(encoding="utf-8", errors="replace")
@@ -767,10 +774,18 @@ def remove_chat_folder(folder: Path, ui: UI) -> None:
     other += len(changed)
     if other:
         ui.say(f"  The chat folder also has {other} other file(s), folder link(s) or changed file(s). They are kept.")
+    if write_back:
+        names = " and ".join(p.relative_to(folder).as_posix() for p in write_back)
+        ui.say(f"  Your own entries in {names} are kept. Only Full Fat's entries come out.")
     if not ui.yes_no(f"Delete the files Full Fat made in {keep(folder)}?", True, on_eof=False):
         ui.say(f"  Kept {keep(folder)}")
         return
     plots.clear(folder)  # the plot copies made for the browser
+    for p, left in write_back.items():
+        try:
+            workspace.write_json(p, left)
+        except OSError:
+            pass
     for p in ours + [folder / workspace.MANIFEST]:
         try:
             p.unlink()

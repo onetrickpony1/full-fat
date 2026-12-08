@@ -25,6 +25,11 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   `/annotate`) only while their bytes still match. Folders made by the old
   `setup.sh` (no manifest) are recognised by `workspace.MARKERS`. Uninstall touches only a folder with a
   manifest, deletes only listed files whose hash still matches, then the folders it made if they are empty.
+  The two JSON files are never deleted whole: the manifest's `merged` records what Full Fat added (list keys:
+  the items; other keys: the value, taken out only while unchanged; something already there counts as Full
+  Fat's only when an earlier run recorded it). Uninstall takes that out (`workspace.unmerge`) and deletes the
+  file only when nothing is left. A manifest without `merged` (Full Fat 0.1.0): a file whose hash matches loses
+  the entries Full Fat writes (`guess_added`), a changed one is kept whole, and a rerun writes the record.
   Questions that delete or install take closed input as No (`ui.yes_no(on_eof=False)`).
 - **Nothing is installed without a yes.** `--yes` and the installer's no-terminal fallback never install Claude
   Code or Codex; `--install-apps` is the explicit switch. Setup exits 1 (not "Done") when no chat app is ready.

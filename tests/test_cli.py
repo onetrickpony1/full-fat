@@ -526,6 +526,25 @@ def test_setup_twice_then_uninstall_leaves_nothing(env, fake_github):
     assert not ws.exists(), sorted(str(p.relative_to(ws)) for p in ws.rglob("*"))
 
 
+def test_uninstall_keeps_the_users_own_settings_entries(env, capsys):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    (ws / ".claude").mkdir(parents=True)
+    (ws / ".claude/settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": []}]}}))
+    cli.main(setup_args(tmp_path, conf))
+    mcp = json.loads((ws / ".mcp.json").read_text())
+    mcp["mcpServers"]["mine"] = {"command": "x"}  # added after setup, then setup runs again
+    (ws / ".mcp.json").write_text(json.dumps(mcp))
+    cli.main(setup_args(tmp_path, conf))
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert json.loads((ws / ".mcp.json").read_text()) == {"mcpServers": {"mine": {"command": "x"}}}
+    assert json.loads((ws / ".claude/settings.json").read_text()) == {"hooks": {"Stop": [{"hooks": []}]}}
+    assert sorted(p.relative_to(ws).as_posix() for p in ws.rglob("*")) == [
+        ".claude", ".claude/settings.json", ".mcp.json"]
+    assert "Your own entries in .mcp.json and .claude/settings.json are kept" in " ".join(
+        capsys.readouterr().out.split())
+
+
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
 def test_uninstall_counts_and_keeps_links(env, capsys):
     tmp_path, conf = env
