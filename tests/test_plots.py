@@ -323,3 +323,77 @@ def test_a_pending_entry_does_not_bring_back_an_older_copy(tmp_path):
     a.sources = []
     a.sync()  # A's list write now works: it must not write its older entry over B's
     assert json.loads((folder / "plots" / plots.INDEX).read_text()) == newer
+
+
+def test_clearing_stale_locks_is_bounded_where_a_rename_makes_a_new_file(tmp_path, monkeypatch):
+    import shutil  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+    temp, folder = jasp_temp(tmp_path)
+    (folder / "plots").mkdir()
+    lock = folder / "plots" / plots.LOCK
+    lock.write_text("crashed")
+    os.utime(lock, (1, 1))
+    monkeypatch.setattr(plots, "LOCK_WAIT", 0.2)
+
+    def copy_rename(a, b):  # some drives give a renamed file a new identity: it looks like a live lock
+        shutil.copy2(a, b)
+        os.unlink(a)
+    monkeypatch.setattr(plots.os, "rename", copy_rename)
+    result = {}
+
+    def take():
+        try:
+            plots.Copier([], folder)._lock()
+            result["r"] = "got"
+        except OSError as e:
+            result["r"] = type(e).__name__
+    t = threading.Thread(target=take, daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive() and result["r"] == "FileExistsError"  # gives up like for a held lock
+
+
+def test_a_live_lock_is_put_back_where_the_drive_has_no_hard_links(tmp_path, monkeypatch):
+    temp, folder = jasp_temp(tmp_path)
+    (folder / "plots").mkdir()
+    lock = folder / "plots" / plots.LOCK
+    lock.write_text("crashed")
+    os.utime(lock, (1, 1))
+    a, b = plots.Copier([], folder), plots.Copier([], folder)
+    old = lock.lstat()
+    token = a._lock()
+    os.utime(lock, ns=(old.st_mtime_ns, old.st_mtime_ns))
+    real_lstat = Path.lstat
+    calls = []
+
+    def first_old(self):
+        calls.append(1)
+        return old if len(calls) == 1 else real_lstat(self)
+
+    def no_link(*args):
+        raise OSError(1, "Operation not permitted")
+    monkeypatch.setattr(plots.os, "link", no_link)
+    monkeypatch.setattr(plots, "LOCK_WAIT", 0.05)
+    import unittest.mock  # noqa: PLC0415
+    with unittest.mock.patch.object(Path, "lstat", first_old):
+        b._clear_stale(lock)
+    assert lock.read_text() == token  # put back by renaming
+    os.utime(lock, None)
+    with pytest.raises(FileExistsError):
+        b._lock()  # A still holds it
+    a._unlock(token)
+    assert [p.name for p in (folder / "plots").iterdir()] == []
+
+
+def test_leftovers_count_before_the_first_list_and_set_aside_locks(tmp_path):
+    temp, folder = jasp_temp(tmp_path)
+    (folder / "plots").mkdir()
+    lock = folder / "plots" / plots.LOCK
+    lock.write_text("crashed during the first list write")
+    aside = folder / "plots" / (plots.LOCK + ".0123456789abcdef.stale")
+    aside.write_text("set aside, then that chat stopped")
+    for p in (lock, aside):
+        os.utime(p, (1, 1))
+    assert set(plots.copies(folder)) == {lock, aside}  # not counted as your files
+    plots.clear(folder)
+    assert not (folder / "plots").exists()

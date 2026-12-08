@@ -194,8 +194,14 @@ What CI proves, and only this:
   changes, so neither chat drops the other's entries. A pending change is dropped when the index has another
   hash for that path and the copy on disk matches it (another chat copied it since). The lock is removed only
   by the copier whose token it holds. A lock older than 30 s (a chat stopped while writing) is renamed to a
-  name of its own before it is deleted, and put back if it turns out to be a live one, so two chats can't both
-  clear it. A failed index write keeps the changes for the next sync; after three in a row `Copier.problem`
+  name of its own before it is deleted, and put back if it turns out to be a live one (`os.link`, or a rename
+  where the drive has no hard links), so two chats can't both clear it. One `_lock` call clears at most
+  `LOCK_CLEARS` (2) stale locks and then gives up like for a held lock: on drives where a rename makes a new
+  file, a lock put back can look stale again. A narrow window stays with three chats: if a third takes the
+  lock between the put-back check and the put-back, the live lock is lost and two chats may write at once:
+  the later write wins, and entries only the earlier one wrote drop out of the index (their copies are then
+  left by uninstall as other files). Orphan `<lock>.<random>.stale` files
+  count as leftovers too. A failed index write keeps the changes for the next sync; after three in a row `Copier.problem`
   holds a plain message that `cli.run_chat` shows after the chat. On Windows a read of the index can meet
   another chat's `os.replace` and fail: sync then keeps the last index it read and a save waits, so it heals
   on the next sync. Uninstall goes on when another chat holds the lock (the index stays as it is), and it

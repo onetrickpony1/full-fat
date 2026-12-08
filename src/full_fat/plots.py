@@ -32,6 +32,7 @@ MAX_BYTES = 50 * 1024 * 1024  # a plot is far smaller; anything bigger is not co
 LOCK = INDEX + ".lock"
 LOCK_WAIT = 2.0  # seconds to wait for another chat's index write
 LOCK_STALE = 30.0  # seconds: a lock this old was left by a chat that stopped while writing
+LOCK_CLEARS = 2  # stale locks one _lock call may clear before it gives up like for a held lock
 SAVE_TRIES = 3  # index writes that fail in a row before the copier reports a problem
 SAVE_PROBLEM = ("Full Fat could not update its list of the plot pictures it copied into the plots folder "
                 "of the chat folder. The pictures are there, but full-fat uninstall may leave some of them "
@@ -123,6 +124,7 @@ class Copier:
         lock = self.dest / LOCK
         token = f"{os.getpid()} {secrets.token_hex(8)}"
         end = time.monotonic() + LOCK_WAIT
+        clears = 0
         while True:
             try:
                 fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
@@ -130,10 +132,11 @@ class Copier:
                     f.write(token)
                 return token
             except FileExistsError:
-                if self._clear_stale(lock):
-                    continue
                 if time.monotonic() > end:
                     raise
+                if clears < LOCK_CLEARS and self._clear_stale(lock):
+                    clears += 1  # bounded: where a rename makes a new file, a cleared lock can come back
+                    continue
                 time.sleep(0.02)
 
     @staticmethod
@@ -161,8 +164,12 @@ class Copier:
             if (now.st_ino, now.st_mtime_ns) != (st.st_ino, st.st_mtime_ns):
                 try:
                     os.link(aside, path)  # someone's live lock: put it back unless a new one is there
-                except OSError:
+                except FileExistsError:
                     pass
+                except OSError:  # no hard links on this drive (FAT, exFAT, some network shares)
+                    if not path.exists() and not path.is_symlink():
+                        os.rename(aside, path)
+                        return True
             aside.unlink()
         except OSError:
             pass
@@ -298,6 +305,12 @@ class Copier:
             pass  # another chat holds the list: uninstall goes on
         for name in (LOCK, INDEX + ".tmp"):  # left by a chat that stopped while writing the list
             self._clear_stale(self.dest / name)
+        for p in leftovers(self.dest):  # set aside while clearing a stale lock, by a chat that then stopped
+            if p.name.endswith(".stale"):
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
         for d in sorted((x for x in self.dest.rglob("*") if x.is_dir() and not x.is_symlink()),
                         key=lambda x: len(x.parts), reverse=True) + [self.dest]:
             try:
@@ -310,17 +323,22 @@ class Copier:
 def copies(folder: Path) -> list[Path]:
     """The unchanged copies Full Fat made in folder, and its list of them."""
     c = Copier([], folder)
-    if c.dest.is_symlink() or not (c.dest / INDEX).is_file():
+    if c.dest.is_symlink() or not c.dest.is_dir():
         return []
+    if not (c.dest / INDEX).is_file():
+        return leftovers(c.dest)  # a chat stopped while writing the first list
     return [c.dest / rel for rel in c.index if c._ours(rel)] + [c.dest / INDEX] + leftovers(c.dest)
 
 
 def leftovers(dest: Path) -> list[Path]:
-    """Files a chat that stopped while writing the list left behind: the lock and the half-written list,
-    once they are older than LOCK_STALE."""
+    """Files a chat that stopped while writing the list left behind, once they are older than LOCK_STALE: the
+    lock, the half-written list, and a stale lock set aside (<lock>.<random>.stale) while it was cleared."""
     out = []
-    for name in (LOCK, INDEX + ".tmp"):
-        p = dest / name
+    try:
+        aside = sorted(dest.glob(LOCK + ".*.stale"))
+    except OSError:
+        aside = []
+    for p in [dest / LOCK, dest / (INDEX + ".tmp")] + aside:
         try:
             if not p.is_symlink() and p.is_file() and time.time() - p.lstat().st_mtime > LOCK_STALE:
                 out.append(p)
