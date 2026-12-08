@@ -33,6 +33,13 @@
   you set earlier". Only a version you type, or one saved as typed, is kept as typed now. An old version that is
   still needed stays saved under its old key, so setup, doctor and launch keep working and it drops away once JASP
   passes it.
+- **Uninstall after an update from Full Fat 0.1.0 cleans up everything 0.1.0 made.** Full Fat 0.1.0 remembered
+  only the last chat folder and the last Codex trust entry, and not that it made Codex's settings file. So after
+  0.1.0 set up `~/Full Fat` and then a second folder, uninstall left all of `~/Full Fat`, its trust entry and
+  the backup of Codex's settings without a word, and after a newer setup on a 0.1.0 folder it left an empty
+  Codex settings file and folder. Setup and uninstall now fill in what 0.1.0 didn't record: the default chat
+  folder when it has Full Fat's record, and the trust entries of Full Fat's chat folders. An empty Codex
+  settings file, a backup holding only Full Fat's entries and an empty Codex folder then go as for newer installs.
 - **Uninstall puts back your own files that setup set aside.** In a folder that already had an `AGENTS.md`, a
   linked `CLAUDE.md` or a Codex settings file, setup keeps yours under a `.old-<date>` name, and uninstall left
   them there, so the project lost its instructions. A settings file setup couldn't read (a comment or a trailing

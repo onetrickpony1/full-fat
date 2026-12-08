@@ -365,6 +365,10 @@ def check_folder(folder: Path, ui: UI) -> bool:
 
 def cmd_setup(a, ui: UI) -> int:
     st = state.load()
+    older = from_0_1_0(st)
+    if older:  # an update from Full Fat 0.1.0: record what it did not, so uninstall still finds it all
+        state.save(older)
+        st.update(older)
     folder = _workspace_from(a, st)
     careful = st.get("careful", False) if a.careful is None else a.careful
     ui.say("Full Fat sets up a chat with Claude or ChatGPT that can see and work with JASP.")
@@ -1233,8 +1237,36 @@ def chat_folders(st: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def from_0_1_0(st: dict) -> dict:
+    """Full Fat 0.1.0 recorded only the last chat folder ("dir") and the last folder it trusted in Codex, and not
+    whether it made Codex's settings file. For such a state (no "dirs"), what a newer one would have recorded:
+    the default chat folder too when it has Full Fat's manifest, the trust entries in Full Fat's own form for
+    the chat folders with a manifest, and Codex's settings file, its backup and folder as Full Fat's, so they
+    go once nothing but Full Fat's entries is in them. Empty for a newer state."""
+    if "dirs" in st or not isinstance(st.get("dir"), str) or not st["dir"]:
+        return {}
+    folders = chat_folders(st)
+    default = state.default_workspace().expanduser().absolute()  # as 0.1.0 wrote it
+    for f in (str(default), str(chat_path(default))):
+        if f not in folders and str(chat_path(f)) not in folders and workspace.read_manifest(Path(f)):
+            folders.append(str(chat_path(f)))
+    trusted = trusted_folders(st)
+    for f in folders:
+        if not workspace.read_manifest(Path(f)):
+            continue
+        for form in dict.fromkeys([f, str(Path(f).absolute()), str(chat_path(f))]):
+            if form not in trusted and apps.has_trust_block(form):
+                trusted.append(form)
+    out: dict = {"dirs": folders}
+    if trusted:
+        out.update(codex_trust_added=trusted, codex_config_made=True, codex_home_made=True,
+                   codex_backup_made=True)
+    return out
+
+
 def cmd_uninstall(a, ui: UI) -> int:
     st = state.load()
+    st.update(from_0_1_0(st))
     folder = _workspace_from(a, st)
     ui.say("This removes the Full Fat icon and the files Full Fat made in the chat folder, and puts JASP's "
            "setting back as it was.")

@@ -1028,6 +1028,96 @@ def test_uninstall_reads_an_older_single_trust_entry(env):
     assert cfg.read_text() == 'model = "x"\n'
 
 
+def as_0_1_0(folder):
+    """Make a chat folder look as Full Fat 0.1.0 left it (`git show v0.1.0:src/full_fat/workspace.py`): its
+    manifest has the file hashes but no record of merges or set-aside files."""
+    m = json.loads((folder / ".full-fat.json").read_text())
+    m = {k: v for k, v in m.items() if k not in ("merged", "set_aside")}
+    m["full_fat"] = "0.1.0"
+    (folder / ".full-fat.json").write_text(json.dumps(m))
+
+
+def state_0_1_0(folder, trusted):
+    """Full Fat 0.1.0's state.json (`git show v0.1.0:src/full_fat/cli.py`, cmd_setup): only the last chat folder,
+    the last trust entry as a string, nothing about Codex's settings file."""
+    state.state_file().write_text(json.dumps({
+        "dir": str(folder), "apps": ["claude", "codex"], "persona": "alfred", "careful": False, "launchers": [],
+        "settings_file": None, "jasp_version": "0.98.1", "chatgpt_in": "terminal", "claude_in": "browser",
+        **({"codex_trust_added": str(trusted)} if trusted else {})}))
+
+
+@pytest.fixture
+def home_0_1_0(env, monkeypatch):
+    """A home folder for the default chat folder, and JASP's stand-in settings in a folder named like JASP's
+    own, so its plot folder rule is one that 0.1.0's records (guess_added) know as Full Fat's."""
+    tmp_path, conf = env
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    (tmp_path / "JASP").mkdir()
+    conf.replace(tmp_path / "JASP" / "JASP.conf")
+    return home / "Full Fat", tmp_path / "JASP" / "JASP.conf"
+
+
+def test_uninstall_after_an_update_from_0_1_0_cleans_both_chat_folders(env, home_0_1_0, capsys):
+    # 0.1.0: setup in ~/Full Fat, then setup --dir with a second folder; both trusted in Codex, which had nothing
+    tmp_path, _ = env
+    home_0_1_0, conf = home_0_1_0
+    first, second = home_0_1_0, tmp_path / "Chats A"
+    for folder in (first, second):
+        args = setup_args(tmp_path, conf)
+        args[args.index("--dir") + 1] = str(folder)
+        assert cli.main(args) == 0
+        as_0_1_0(folder)
+        assert apps.trust_codex_folder(folder) == "added"
+    home = apps.codex_home()
+    assert (home / "config.toml.before-full-fat").read_text() == apps.trust_block(str(first))
+    state_0_1_0(second, second)
+    capsys.readouterr()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert f"Full Fat also made the chat folder {first} earlier." in out
+    assert f"Removed the Codex trust entry Full Fat had added for {first}." in out
+    assert not first.exists() and not second.exists()
+    assert not home.exists() and not state.state_file().exists()
+
+
+def test_uninstall_after_setup_on_a_0_1_0_folder_leaves_no_codex_files(env, home_0_1_0, monkeypatch):
+    tmp_path, _ = env
+    home_0_1_0, conf = home_0_1_0
+    args = codex_setup_args(tmp_path, conf, monkeypatch)
+    args[args.index("--dir") + 1] = str(home_0_1_0)
+    assert cli.main(args) == 0
+    as_0_1_0(home_0_1_0)
+    state_0_1_0(home_0_1_0, home_0_1_0)
+    assert cli.main(args) == 0  # the update: Codex already trusts the folder
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not home_0_1_0.exists() and not apps.codex_home().exists()
+
+
+def test_an_update_from_0_1_0_leaves_codex_entries_that_are_not_full_fats(env, home_0_1_0):
+    tmp_path, _ = env
+    home_0_1_0, conf = home_0_1_0
+    other = tmp_path / "my project"  # trusted by the user, not a chat folder
+    other.mkdir()
+    cfg = apps.codex_home() / "config.toml"
+    cfg.parent.mkdir()
+    cfg.write_text('model = "o3"\n')
+    args = setup_args(tmp_path, conf)
+    args[args.index("--dir") + 1] = str(home_0_1_0)
+    assert cli.main(args) == 0
+    as_0_1_0(home_0_1_0)
+    for folder in (home_0_1_0, other):
+        assert apps.trust_codex_folder(folder) == "added"
+    state_0_1_0(home_0_1_0, None)  # 0.1.0 recorded nothing when the setup asked Codex for nothing
+    assert cli.main(["uninstall", "--yes"]) == 0
+    text = cfg.read_text()
+    assert text.startswith('model = "o3"\n') and apps.has_trust_block(str(other))
+    assert apps.codex_trust_state(text, str(home_0_1_0)) is None
+    assert (apps.codex_home() / "config.toml.before-full-fat").read_text() == 'model = "o3"\n'
+
+
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
 def test_uninstall_counts_and_keeps_links(env, capsys):
     tmp_path, conf = env

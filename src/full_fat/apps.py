@@ -277,6 +277,15 @@ def trust_block(folder: str, nl: str = "\n") -> str:
     return f"[projects.{_toml_key(folder)}]{nl}trust_level = \"trusted\"{nl}"
 
 
+def has_trust_block(folder: str) -> bool:
+    """Codex's settings file holds the trust entry for the folder exactly as Full Fat writes it."""
+    try:
+        text = read_keep(codex_home() / "config.toml")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return trust_block(folder, _newline(text)) in text
+
+
 def untrust_codex_folder(folder: str) -> str:
     """Remove the trust entry Full Fat added, and nothing else. Returns 'removed', 'absent' or 'left'."""
     cfg = codex_home() / "config.toml"

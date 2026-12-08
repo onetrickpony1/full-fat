@@ -89,6 +89,11 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   backup setup made of it if that holds only Full Fat's own trust blocks and setup made it (`codex_backup_made`);
   when setup made `~/.codex` too (`codex_home_made`), that goes if it is empty then. Setup records every chat
   folder it made in state `dirs` (`cli.chat_folders` also reads `dir` and the trust list, for older states).
+  A state from Full Fat 0.1.0 (`dir` but no `dirs`) is filled in by `cli.from_0_1_0` at the start of setup
+  (saved) and uninstall: the default chat folder joins `dirs` when it has a manifest, a trust block in Full
+  Fat's exact form for a chat folder with a manifest joins `codex_trust_added`, and when that list is not
+  empty the three `codex_*_made` keys are set, so an empty `config.toml`, a backup holding only Full Fat's
+  blocks and an empty `~/.codex` go as for newer installs.
   Uninstall offers the folder in `dir` (or `--dir`), then each other one that still has a manifest, one question
   each (paths compared resolved, so an old record of the same folder is not asked twice). When a folder is kept
   (No) or a trust block is left, `state.json` is written again with those (`dir`, `dirs`, `codex_trust_added`)
