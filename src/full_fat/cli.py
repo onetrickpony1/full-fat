@@ -57,7 +57,8 @@ def find_jasp(a, ui: UI, st: dict | None = None) -> jasp.Jasp | None:
                 when = "saved by an older Full Fat" if "jasp_version_set" not in st else "as you set earlier"
                 ui.say(f"  Using JASP version {used}, {when}. "
                        f"Run setup with --jasp-version {AUTO} to use the version Full Fat finds instead.")
-            a.jasp_version = used or a.jasp_version
+            if used and (used == a.jasp_version or "jasp_version_set" in st):
+                a.jasp_version = used  # only a version typed, now or at an earlier setup, is saved as typed
             return j
         ui.problem("Full Fat could not find JASP on this computer.")
         ui.say(f"  Download JASP from {jasp.DOWNLOAD_URL} , install it and open it once.")

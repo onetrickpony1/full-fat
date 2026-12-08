@@ -12,6 +12,19 @@
   hand" line) when `curl` is missing.
 
 ### Fixes
+- **An old saved JASP version no longer turns into one you set.** A version saved by Full Fat 0.1.0 and used
+  because the JASP found was too old was then saved as typed, so it stuck after JASP was updated and setup said
+  "as you set earlier". Only a version you type, or one saved as typed, is kept as typed now.
+- **A Microsoft Store or standalone JASP on Windows is now taken for the version it really is.** JASP's package
+  number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
+  showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
+  package number. A real 0.99.10 also no longer fetches 0.99.1's prompts. Not tried on Windows.
+- **Uninstall no longer forgets a chat folder you keep, or one from before.** Answering No to deleting the
+  chat folder's files still deleted Full Fat's record of it, so a second uninstall (and launch and doctor) looked
+  in `~/Full Fat` instead and did nothing, and a Codex trust entry it had to leave could never be taken out. After
+  setup in a second folder, uninstall cleaned only that one and left the first without a word. Setup now
+  remembers every chat folder it made, uninstall offers each one, and it keeps the record of a folder you kept
+  (with the line to remove it later) or a trust entry it left.
 - **A CLAUDE.md that links to AGENTS.md no longer leaves the chat without instructions.** Setup wrote through
   links: it read AGENTS.md's new text through the link and then wrote `@AGENTS.md` through it into AGENTS.md, so
   Claude and Codex got no instructions, and a linked `.claude` or `.codex` folder shared with other projects got

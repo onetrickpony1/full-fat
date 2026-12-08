@@ -1099,9 +1099,11 @@ def test_setup_reuses_and_clears_the_saved_version(env, monkeypatch, capsys):
     args = [a for a in setup_args(tmp_path, conf) if a not in ("--jasp-version", "0.98.1")]
     assert cli.main(args) == 0
     st = state.load()
-    assert st["jasp_version_set"] == "0.99.0" and st["jasp_version"] is None
+    assert st["jasp_version_set"] is None and st["jasp_version"] is None  # nobody typed it
     assert "Using JASP version 0.99.0, saved by an older Full Fat" in " ".join(capsys.readouterr().out.split())
-    assert cli.main(args) == 0  # a later run uses the key, without a legacy value
+    assert cli.main(args + ["--jasp-version", "0.99.0"]) == 0  # typed: saved as typed
+    assert state.load()["jasp_version_set"] == "0.99.0"
+    assert cli.main(args) == 0  # a later run uses the key
     assert "as you set earlier" in capsys.readouterr().out
     assert cli.main(args + ["--jasp-version", "auto"]) == 1  # 0.95.4 is too old
 
@@ -1424,3 +1426,24 @@ def test_connect_says_when_jasps_settings_cannot_be_read(env, monkeypatch, capsy
     out = capsys.readouterr().out
     assert "could not read JASP's settings" in out and "own records" not in out
     assert conf.read_text() == REAL
+
+
+def test_a_version_from_an_old_state_is_not_saved_as_typed(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    found = {"v": "0.97.0"}  # below the minimum, so setup falls back to the old saved version
+    monkeypatch.setattr(jasp, "_detect_os", lambda home: jasp.Jasp(found=True, version=found["v"]))
+    state.save({"jasp_version": "0.98.1"})  # saved by Full Fat 0.1.0
+    args = [a for a in setup_args(tmp_path, conf) if a not in ("--jasp-version", "0.98.1")]
+    assert cli.main(args) == 0
+    assert state.load()["jasp_version_set"] is None
+    found["v"] = "0.99.0"  # JASP is updated
+    capsys.readouterr()
+    assert cli.main(args) == 0
+    assert "as you set earlier" not in capsys.readouterr().out
+    assert cli.detect_saved(None, None, state.load()).version == "0.99.0"
+
+
+def test_a_typed_version_is_still_saved_as_typed(env):
+    tmp_path, conf = env
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    assert state.load()["jasp_version_set"] == "0.98.1"
