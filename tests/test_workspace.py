@@ -165,8 +165,12 @@ def test_old_setup_sh_workspace_is_updated_without_backups(tmp_path, p):
     (tmp_path / ".claude/commands/annotate.md").write_text("---\ndescription: Annotate a JASP analysis in x\n---\n")
     (tmp_path / ".claude/settings.json").write_text(json.dumps({"model": "opus", "permissions": {"allow": [
         "mcp__jasp__jasp_ping", "Read(~/.local/share/JASP/JASP/temp/**)"]}}))
+    (tmp_path / "jasp" / "personas").mkdir(parents=True)  # the prompts setup.sh downloaded, from an older JASP
+    for rel in ("jasp/system-prompt.md", "jasp/annotate-prompt.md", "jasp/source.txt", "jasp/personas/alfred.md"):
+        (tmp_path / rel).write_text("older text\n")
     res = build(tmp_path, p)
-    assert res.kept_old == []
+    assert res.kept_old == [] and res.set_aside == []
+    assert not list(tmp_path.rglob("*.old-*"))
     allow = json.loads((tmp_path / ".claude/settings.json").read_text())["permissions"]["allow"]
     assert allow.count("mcp__jasp__jasp_ping") == 1 and allow.count("Read(~/.local/share/JASP/JASP/temp/**)") == 1
 

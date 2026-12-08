@@ -1239,6 +1239,9 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
         elif back is False:
             ui.say(f"  Your own {keep(folder / r['file'])} stays as {keep(folder / r['kept_as'])}, because there "
                    "is a file at its name again.")
+        for x in r.get("older", []):
+            if os.path.lexists(folder / x):
+                ui.say(f"  An older copy of your {r['file']} stays as {keep(folder / x)}")
     if folder.exists():
         ui.ok(f"Removed Full Fat's files. {keep(folder)} still has your own files, so it was kept.")
     else:

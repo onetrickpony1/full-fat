@@ -33,11 +33,15 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   file or folder on the way to a file it writes is renamed to such a name (`workspace._no_links`), so a
   `CLAUDE.md` linked to `AGENTS.md` or a shared `.claude` stays as it is (a Windows junction counts as a link).
   A JSON settings file that isn't valid JSON is kept the same way and Full Fat starts from `{}`. Each of the
-  user's own files set aside like this (not a changed Full Fat file) is recorded in the manifest's `set_aside`
-  (`file`, `kept_as`, `unreadable`; the first record per name is kept over reruns). Uninstall renames each back
-  (`workspace.put_back`, deepest first, never through a link, only names inside the folder) once nothing is at
-  its name: after Full Fat's file there was deleted, or for an unreadable JSON file after Full Fat's own file
-  there is deleted because nothing of the user's is left in it. Otherwise the copy stays with a line saying so.
+  user's own files set aside like this (not a changed Full Fat file, unless the name already has a record: then
+  the user wrote their own text over Full Fat's) is recorded in the manifest's `set_aside` (`file`, `kept_as`,
+  `unreadable`, `older`). A newer copy for the same name becomes `kept_as` and the earlier ones move to `older`.
+  A record counts only when `kept_as` (and each `older`) is a `.old-<date>-<time>[-n]` name of that same file
+  inside the folder (`workspace.set_aside`); anything else is ignored and counts as the user's file. Uninstall
+  renames the newest back (`workspace.put_back`, deepest first, never through a link) once nothing is at its
+  name: after Full Fat's file there was deleted, or for an unreadable JSON file after Full Fat's own file there
+  is deleted because nothing of the user's is left in it. Otherwise the copy stays with a line saying so, and
+  older copies stay with a line each.
   `.full-fat.json` holds the hashes of what Full Fat wrote. A rerun keeps listing
   `CLAUDE.md` while its hash matches (a copy equal to the template only in a 0.1.0 folder: manifest without
   `merged` and without `CLAUDE.md`; never on a first setup, where an `@AGENTS.md` file is the user's). It
@@ -46,8 +50,8 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   Folders made by the old
   `setup.sh` (no manifest) are recognised by `workspace.MARKERS`: how setup.sh's `AGENTS.md` or Codex file
   started, never text a newer Full Fat writes (a folder uninstall kept has no manifest either, and its files are
-  the user's). Only in such a folder does a file that starts as setup.sh's (`SETUP_SH_FILES`) count as Full
-  Fat's and get replaced without a copy. Uninstall touches only a folder with a
+  the user's). Only in such a folder does a file that starts as setup.sh's (`SETUP_SH_FILES`), or one of the
+  prompts setup.sh downloaded into `jasp/`, count as Full Fat's and get replaced without a copy. Uninstall touches only a folder with a
   manifest, deletes only listed files whose hash still matches, then the folders it made if they are empty.
   A `.DS_Store`, `desktop.ini` or `Thumbs.db` counts as nobody's only when it is a regular file (not a link)
   directly in the chat folder, in its `plots` folder or in a folder holding Full Fat's own files: there it is

@@ -847,6 +847,38 @@ def test_uninstall_puts_back_only_inside_the_chat_folder(env):
     assert not (tmp_path / "moved.txt").exists() and not ws.exists()
 
 
+def test_uninstall_puts_back_only_a_dot_old_copy_of_that_same_file(env, capsys):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    (ws / "thesis.csv").write_text("my data\n")
+    (ws / "AGENTS.md.old-20261208-101010").write_text("mine\n")
+    m = json.loads((ws / ".full-fat.json").read_text())
+    m["set_aside"] = [{"file": "notes.txt", "kept_as": "thesis.csv"},
+                      {"file": "CLAUDE.md", "kept_as": "AGENTS.md.old-20261208-101010"}]
+    (ws / ".full-fat.json").write_text(json.dumps(m))
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert sorted(p.name for p in ws.iterdir()) == ["AGENTS.md.old-20261208-101010", "thesis.csv"]
+    assert "2 other file(s)" in " ".join(capsys.readouterr().out.split())
+
+
+def test_uninstall_puts_back_the_newest_of_your_own_files(env, monkeypatch, capsys):
+    # your AGENTS.md was set aside, then you wrote your own text over Full Fat's: that newer one comes back
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "AGENTS.md").write_text("v1 mine\n")
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
+    (ws / "AGENTS.md").write_text("v2 mine, newest\n")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    capsys.readouterr()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert (ws / "AGENTS.md").read_text() == "v2 mine, newest\n"
+    olds = list(ws.glob("AGENTS.md.old-*"))
+    assert [p.read_text() for p in olds] == ["v1 mine\n"]
+    assert f"An older copy of your AGENTS.md stays as {olds[0]}" in " ".join(capsys.readouterr().out.split())
+
+
 def codex_setup_args(tmp_path, conf, monkeypatch):
     codex = tmp_path / "bin" / "codex"
     codex.write_text("")

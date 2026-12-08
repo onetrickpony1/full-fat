@@ -25,6 +25,7 @@ import datetime as _dt
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -573,6 +574,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     old_hashes = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
     new_hashes: dict[str, str] = {}
     setup_sh = not manifest and made_by_setup_sh(folder)  # before anything is written
+    earlier = {r["file"] for r in set_aside(folder, manifest)}
 
     def write_text(rel: str, content: str) -> None:
         path = folder / rel
@@ -583,13 +585,17 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
             if cur == content:
                 new_hashes[rel] = sha(content)
                 return
-            ours = (old_hashes.get(rel) == sha(cur)) or (
-                setup_sh and isinstance(SETUP_SH_FILES.get(rel), str) and cur.startswith(SETUP_SH_FILES[rel]))
+            ours = (old_hashes.get(rel) == sha(cur)) or (setup_sh and (
+                # setup.sh's files: those that start as it wrote them, and the prompts it downloaded
+                (isinstance(SETUP_SH_FILES.get(rel), str) and cur.startswith(SETUP_SH_FILES[rel]))
+                or (rel.startswith("jasp/") and _setup_sh_file(rel))))
             if not ours:
                 old = _old_path(path, stamp)
                 shutil.copy2(path, old)
                 result.kept_old.append(str(old))
-                if rel not in old_hashes:  # your own file, not one of Full Fat's that you changed
+                # your own file, or Full Fat's that you replaced with your own text after your first one was
+                # set aside: uninstall puts back the newest
+                if rel not in old_hashes or rel in earlier:
                     result.set_aside.append({"file": rel, "kept_as": _rel(folder, old)})
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
@@ -678,12 +684,17 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
             pass
         result.dropped.append(rel)
 
-    # your own files set aside, by this run and earlier ones (the first one for each place: what was there
-    # before Full Fat), while the copy is still there
+    # your own files set aside, by earlier runs and this one, while the copy is still there. For a place with
+    # two, the newest is put back at uninstall and the older copies are listed so it can say they stay.
     aside: dict[str, dict] = {}
     for r in set_aside(folder, manifest) + result.set_aside:
-        if r["file"] not in aside and os.path.lexists(folder / r["kept_as"]):
-            aside[r["file"]] = r
+        if not os.path.lexists(folder / r["kept_as"]):
+            continue
+        prev = aside.get(r["file"])
+        if prev is not None:
+            older = [x for x in prev.get("older", []) + [prev["kept_as"]] if os.path.lexists(folder / x)]
+            r = dict(r, older=older) if older else r
+        aside[r["file"]] = r
     write_json(manifest_path, {"full_fat": __version__, "jasp_ref": prompts.ref, "persona": persona,
                                 "careful": careful, "host": host, "port": port, "files": new_hashes,
                                 "merged": added, "set_aside": list(aside.values())})
@@ -697,14 +708,26 @@ def _safe_rel(rel) -> bool:
     return not Path(rel).is_absolute() and ".." not in parts and "." not in parts and ":" not in rel
 
 
+def _is_old_name(rel: str, old) -> bool:
+    """old is a .old name _old_path gives rel: <name>.old-<date>-<time>, maybe with -2, -3 ..."""
+    return _safe_rel(old) and re.fullmatch(re.escape(rel) + r"\.old-\d{8}-\d{6}(-\d+)?", old) is not None
+
+
 def set_aside(folder: Path, manifest: dict) -> list[dict]:
-    """The manifest's records of your own files that setup kept under a .old name (well-formed ones only)."""
+    """The manifest's records of your own files that setup kept under a .old name. Only well-formed ones: a
+    name inside the folder, and a .old name of that same file (anything else is not a copy Full Fat made)."""
     v = manifest.get("set_aside")
     out = []
     for r in v if isinstance(v, list) else []:
-        if isinstance(r, dict) and _safe_rel(r.get("file")) and _safe_rel(r.get("kept_as")):
-            out.append({"file": r["file"], "kept_as": r["kept_as"], **({"unreadable": True}
-                                                                        if r.get("unreadable") is True else {})})
+        if isinstance(r, dict) and _safe_rel(r.get("file")) and _is_old_name(r["file"], r.get("kept_as")):
+            rec = {"file": r["file"], "kept_as": r["kept_as"]}
+            older = r.get("older")
+            older = [x for x in older if _is_old_name(r["file"], x)] if isinstance(older, list) else []
+            if older:
+                rec["older"] = older
+            if r.get("unreadable") is True:
+                rec["unreadable"] = True
+            out.append(rec)
     return out
 
 
