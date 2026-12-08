@@ -120,6 +120,12 @@ real Mac yet.
 curl -LsSf https://raw.githubusercontent.com/onetrickpony1/full-fat/main/install.sh | sh
 ```
 
+If it says `curl: command not found` (Debian does not include `curl`), use this line instead:
+
+```
+wget -qO- https://raw.githubusercontent.com/onetrickpony1/full-fat/main/install.sh | sh
+```
+
 Running the same line again updates Full Fat and runs the setup again.
 
 ## Use

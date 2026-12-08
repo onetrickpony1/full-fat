@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Fixes
+- **The Linux install line has an alternative for computers without `curl`.** Debian ships `wget` but not `curl`, so
+  the README's line ended in "command not found". The README now also gives the `wget` line.
 - **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
   the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
   often only described the plot. The instructions now give the session folder.
