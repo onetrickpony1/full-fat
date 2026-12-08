@@ -13,6 +13,9 @@
 - **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
   the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
   often only described the plot. The instructions now give the session folder.
+- **Setup no longer shows a traceback when the download of JASP's instructions goes wrong.** A connection that
+  dropped mid-file, a proxy that did not answer properly and a Wi-Fi login page in another encoding each ended
+  setup with a wall of error text. Each now gives the usual plain "Could not download JASP's instructions" message.
 - **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
   other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
   the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.

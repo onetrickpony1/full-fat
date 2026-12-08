@@ -12,6 +12,7 @@ Where they live in JASP's source (same paths in v0.98.0 to v0.99.0 and developme
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import urllib.error
@@ -49,6 +50,10 @@ def fetch(ref: str, path: str, timeout: float = 30) -> str:
         if e.code == 404:
             raise NotFound(f"{path} at {ref}") from e
         raise
+    except http.client.HTTPException as e:  # connection cut off, or an answer that is not HTTP
+        raise RuntimeError(f"the connection broke off while loading {path}") from e
+    except UnicodeDecodeError as e:  # e.g. a Wi-Fi login page in another encoding
+        raise RuntimeError(f"{path} did not come back as JASP's text (a login page?)") from e
 
 
 # ---------------------------------------------------------------------------- C++ string literals

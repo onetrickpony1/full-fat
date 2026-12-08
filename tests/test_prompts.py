@@ -132,3 +132,41 @@ def test_lone_surrogate_and_out_of_range_escapes_never_crash(body):
     text = cpp_setting_string('{"k", "<' + body + '>"}', "k")
     assert text.startswith("<�") and text.endswith(">")
     text.encode("utf-8")
+
+
+def test_fetch_turns_broken_downloads_into_plain_errors(monkeypatch):
+    import http.server
+    import socket
+    import threading
+
+    import pytest
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if "cut" in self.path:
+                self.send_response(200)
+                self.send_header("Content-Length", "100000")
+                self.end_headers()
+                self.wfile.write(b"partial")
+                self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_RDWR)
+            elif "latin1" in self.path:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write("<html>caf\xe9</html>".encode("latin-1"))
+            else:
+                self.wfile.write(b"garbage that is not HTTP\r\n\r\n")
+                self.connection.shutdown(socket.SHUT_RDWR)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(prompts, "RAW", f"http://127.0.0.1:{srv.server_port}/{{ref}}/{{path}}")
+    try:
+        for ref in ("cut", "latin1", "badstatus"):
+            with pytest.raises(RuntimeError):
+                prompts.fetch(ref, "x.cpp")
+    finally:
+        srv.shutdown()
