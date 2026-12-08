@@ -80,7 +80,8 @@ jobs:
             icon="$HOME/Desktop/Full Fat.desktop"
             grep -qx 'Name=Full Fat' "$icon"
             carton="$(sed -n 's/^Icon=//p' "$icon")"
-            test "$carton" = "$HOME/.local/share/icons/hicolor/256x256/apps/full-fat.png" && test -f "$carton"
+            test "$carton" = "$HOME/.local/share/icons/hicolor/256x256/apps/full-fat.png"
+            test -f "$carton"
             python3 tests/e2e_check_launcher.py "$icon" "$HOME/Full Fat" --fake-jasp --double-click
           fi
           if grep -q '^rpcServerEnabled=true' "$RUNNER_TEMP/jasp/JASP.conf"; then echo "setting left on"; exit 1; fi
