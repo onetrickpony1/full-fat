@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import urllib.error
@@ -609,65 +610,66 @@ def connect(j: jasp.Jasp, host: str, port: int, ui: UI, is_running=None, ping=No
             return _connect(j, store, host, port, ui, is_running or jasp.running, ping or jasp.ping, start_wait)
         finally:
             if store is not None:
-                with stops.held():
+                with stops.held(), SETTING_LOCK:
                     try:
                         link.switch_off(store)
                     except OSError as e:
-                        ui.problem(f"Full Fat could not switch JASP's connection off again ({e}). Run full-fat "
-                                   "setup to try again.")
+                        if link.record(store) is not None:  # else Full Fat never got as far as changing it
+                            ui.problem(f"Full Fat could not switch JASP's connection off again ({e}). Run "
+                                       "full-fat setup to try again.")
+
+
+# Windows' console handler runs on a thread of its own: it and the main thread change the setting one at a time.
+SETTING_LOCK = threading.Lock()
 
 
 class StopSignals:
     """Closing the Terminal (SIGHUP) or logging out and shutting down (SIGTERM) would end Full Fat without its
     `finally`, and JASP's connection setting would stay on. While this is active they stop Full Fat the way
-    Ctrl+C does, so the setting is switched off first. Inside held(), Ctrl+C and these wait until the block is
-    done, then stop Full Fat. Handlers, not SIG_IGN, so JASP started from here gets the default for each."""
+    Ctrl+C does, so the setting is switched off first. Only the first signal stops it: any later one (a Terminal
+    often sends SIGHUP twice) is kept for later, so it cannot cut the switch-off short. Inside held(), the first
+    signal waits too, until the block is done. Handlers, not SIG_IGN, so JASP started from here gets the
+    default for each."""
 
-    NAMES = ("SIGHUP", "SIGTERM")
+    NAMES = ("SIGINT", "SIGHUP", "SIGTERM")
 
     def __init__(self):
         self.old: dict[int, object] = {}
         self.holding = False
+        self.stopping = False
         self.pending: int | None = None
 
     def _stop(self, signum, frame) -> None:
-        if self.holding:
+        if self.holding or self.stopping:
             self.pending = self.pending or signum
             return
+        self.stopping = True
         if signum == signal.SIGINT:
             raise KeyboardInterrupt
         raise SystemExit(128 + signum)
 
-    def _catch(self, signums) -> None:
-        for n in signums:
+    def __enter__(self) -> "StopSignals":
+        names = self.NAMES if os.name != "nt" else ("SIGINT",)
+        for n in [getattr(signal, n) for n in names if hasattr(signal, n)]:
             try:
                 self.old[n] = signal.signal(n, self._stop)
             except ValueError:  # not the main thread
-                return
-
-    def _restore(self, signums) -> None:
-        for n in signums:
-            if n in self.old:
-                signal.signal(n, self.old.pop(n))
-
-    def __enter__(self) -> "StopSignals":
-        if os.name != "nt":
-            self._catch([getattr(signal, n) for n in self.NAMES if hasattr(signal, n)])
+                break
         return self
 
     def __exit__(self, *exc) -> None:
-        self._restore(list(self.old))
+        for n, old in self.old.items():
+            signal.signal(n, old)
+        self.old = {}
 
     @contextlib.contextmanager
     def held(self):
-        self._catch([signal.SIGINT])
         self.holding = True
         try:
             yield
         finally:
             self.holding = False
-            self._restore([signal.SIGINT])
-            if self.pending is not None:
+            if self.pending is not None and not self.stopping:  # already stopping: no need to stop twice
                 n, self.pending = self.pending, None
                 self._stop(n, None)
 
@@ -682,12 +684,15 @@ class _WindowsConsole:
         import ctypes
         from ctypes import wintypes
         self.kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.kernel32.SetConsoleCtrlHandler.restype = wintypes.BOOL
         self.kind = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
         self.kept = {}
 
     def add(self, fn) -> None:
-        self.kept[fn] = self.kind(fn)
-        self.kernel32.SetConsoleCtrlHandler(self.kept[fn], True)
+        cb = self.kind(fn)
+        if not self.kernel32.SetConsoleCtrlHandler(cb, True):
+            raise OSError("SetConsoleCtrlHandler failed")
+        self.kept[fn] = cb
 
     def remove(self, fn) -> None:
         self.kernel32.SetConsoleCtrlHandler(self.kept.pop(fn), False)
@@ -695,19 +700,25 @@ class _WindowsConsole:
 
 @contextlib.contextmanager
 def console_close_guard(store: jasp.Store | None, console=None):
-    """Windows ends a console program when its window is closed, or at logoff or shutdown, without any
-    `finally` (Python sees no signal for these). Windows first calls the handlers set with
-    SetConsoleCtrlHandler, on a thread of their own, and gives them about 5 seconds: this one switches JASP's
-    connection setting off. It returns False, so Windows then ends Full Fat as usual, and Ctrl+C still reaches
-    Python. console stands in for Windows in tests."""
+    """Windows ends a console program when its window is closed without any `finally` (Python sees no signal
+    for it). Windows first calls the handlers set with SetConsoleCtrlHandler, on a thread of their own, and
+    gives them about 5 seconds: this one switches JASP's connection setting off. Logoff and shutdown are
+    handled the same way, but Windows sends them only to console programs that have not loaded user32.dll,
+    and Python's ssl loads it, so only closing the window is promised. The handler returns False, so Windows
+    then ends Full Fat as usual, and Ctrl+C still reaches Python. console stands in for Windows in tests."""
     if store is None or (console is None and os.name != "nt"):
         yield
         return
 
     def closing(event: int) -> bool:
         if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
-            with contextlib.suppress(Exception):
-                link.switch_off(store)
+            locked = SETTING_LOCK.acquire(timeout=4)  # the main thread may be writing; Windows waits about 5 s
+            try:
+                with contextlib.suppress(Exception):
+                    link.switch_off(store)
+            finally:
+                if locked:
+                    SETTING_LOCK.release()
         return False
     try:
         console = console or _WindowsConsole()

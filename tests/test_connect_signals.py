@@ -1,9 +1,12 @@
 """Closing the Terminal, logging out or shutting down while Full Fat opens JASP still switches the setting off."""
 
+import inspect
+import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -144,3 +147,149 @@ def test_a_console_close_that_fails_to_switch_off_is_quiet(conf, monkeypatch):
     monkeypatch.setattr(link, "switch_off", broken)
     with cli.console_close_guard(store_of(conf), console):
         assert console.handlers[0](cli.CTRL_CLOSE_EVENT) is False
+
+
+# macOS keeps JASP's settings behind its `defaults` tool. This stand-in keeps them in a JSON file and is slow
+# enough for a signal to arrive while it runs.
+FAKE_DEFAULTS = r'''
+import json, os, sys, time
+f = os.environ["FAKE_DEFAULTS"]
+d = json.load(open(f)) if os.path.exists(f) else {}
+time.sleep(0.3)
+op, dom, key = sys.argv[1:4]
+if op == "read":
+    if key in d:
+        print(d[key])
+        sys.exit(0)
+    sys.exit(1)
+if op == "write":
+    d[key] = "1" if sys.argv[5] == "true" else "0"
+elif op == "delete":
+    if key not in d:
+        sys.exit(1)
+    d.pop(key)
+elif op != "export":
+    sys.exit(2)
+with open(f + ".tmp", "w") as out:
+    json.dump(d, out)
+os.replace(f + ".tmp", f)
+'''
+
+MAC_CHILD = r'''
+from full_fat import cli, jasp
+from full_fat.ui import UI
+j = jasp.Jasp(found=True, flavour="mac", stores=[jasp.Store("defaults", "JASP", domain="org.jasp-stats.JASP")])
+up = []
+
+def open_jasp(j):
+    up.append(True)
+    print("OPENED", flush=True)
+    return True
+
+jasp.open_jasp = open_jasp
+cli.connect(j, "127.0.0.1", 1, UI(yes=True), is_running=lambda: bool(up), ping=lambda h, p: False, start_wait=600)
+'''
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX terminals")
+def test_closing_the_terminal_switches_a_macos_setting_off(tmp_path):
+    """Closing a Terminal window hangs up its terminal, and the shell sends SIGHUP to every program in the
+    foreground job, often twice. The `defaults` that switches the setting off must survive the second."""
+    pty = pytest.importorskip("pty")
+    import fcntl
+    import termios
+    if not hasattr(termios, "TIOCSCTTY"):
+        pytest.skip("cannot give a program its own terminal here")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    tool = bin_dir / "defaults"
+    tool.write_text(f"#!{sys.executable}\n" + FAKE_DEFAULTS)
+    tool.chmod(0o755)
+    store = tmp_path / "defaults.json"
+    store.write_text(json.dumps({"aiEnabled": "1"}))
+    env = dict(os.environ, FAKE_DEFAULTS=str(store), PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    try:
+        master, slave = pty.openpty()
+    except OSError:
+        pytest.skip("no terminal available")
+
+    def own_terminal():  # the program runs as a Terminal window's job: its own group, the terminal its own
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    p = subprocess.Popen([sys.executable, "-c", MAC_CHILD], stdin=slave, stdout=slave, stderr=slave, env=env,
+                         start_new_session=True, preexec_fn=own_terminal)
+    os.close(slave)
+    try:
+        seen = b""
+        deadline = time.monotonic() + 30
+        while b"OPENED" not in seen and time.monotonic() < deadline:
+            try:
+                seen += os.read(master, 4096)
+            except OSError:
+                break
+        assert b"OPENED" in seen, seen.decode(errors="replace")
+        assert json.loads(store.read_text()).get("rpcServerEnabled") == "1"
+        os.killpg(p.pid, signal.SIGHUP)  # the window closes: the shell passes the hang-up on to the job
+        time.sleep(0.15)  # Full Fat is now switching the setting off, through the slow `defaults`
+        os.killpg(p.pid, signal.SIGHUP)  # and again (fish does)
+        os.close(master)  # the terminal is gone
+        master = None
+        p.wait(timeout=30)
+    finally:
+        if master is not None:
+            os.close(master)
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+    assert p.returncode != 0
+    assert "rpcServerEnabled" not in json.loads(store.read_text())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+@pytest.mark.parametrize("second", ["SIGHUP", "SIGTERM", "SIGINT"])
+def test_a_second_signal_before_the_switch_off_starts_is_kept_for_later(conf, monkeypatch, second):
+    """The first SIGHUP stops the wait. A second one that arrives as the `finally` begins, before the
+    switch-off, must not cut it short."""
+    up, fired = [], []
+    monkeypatch.setattr(jasp, "open_jasp", lambda j: up.append(True) or True)
+    source = cli.connect.__code__
+
+    def trace(frame, event, arg):
+        if frame.f_code is not source:
+            return None
+
+        def line(f, e, a):
+            if e == "line" and fired == ["first"] and "if store is not None" in \
+                    inspect.getsourcelines(source)[0][f.f_lineno - source.co_firstlineno]:
+                fired.append("second")
+                signal.raise_signal(getattr(signal, second))
+            return line
+        return line
+
+    def ping(h, p):
+        if up and not fired:
+            fired.append("first")
+            signal.raise_signal(signal.SIGHUP)  # the Terminal closes while Full Fat waits
+        return False
+    sys.settrace(trace)
+    try:
+        with pytest.raises(SystemExit):
+            cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=lambda: bool(up),
+                        ping=ping, start_wait=5)
+    finally:
+        sys.settrace(None)
+    assert fired == ["first", "second"]
+    assert conf.read_text() == REAL
+
+
+def test_the_windows_handler_waits_for_a_write_in_progress(conf):
+    store = store_of(conf)
+    console = FakeConsole()
+    with cli.console_close_guard(store, console):
+        link.switch_on(store)
+        with cli.SETTING_LOCK:  # the main thread is changing the setting
+            t = threading.Thread(target=console.handlers[0], args=(cli.CTRL_CLOSE_EVENT,))
+            t.start()
+            time.sleep(0.2)
+            assert store.enabled()  # the handler waits instead of writing at the same time
+        t.join(10)
+    assert conf.read_text() == REAL

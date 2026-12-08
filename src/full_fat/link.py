@@ -65,10 +65,13 @@ def restore(rec: dict) -> None:
     if store.kind == "ini" and not store.exists():
         return
     prev = rec.get("previous")
+    # A macOS store is written without reading it first: a `defaults read` that failed would look like "off".
+    # Removing a key that is not there changes nothing.
+    always = store.kind == "defaults"
     if prev is None:
-        if store.get(jasp.KEY_ENABLED) is not None:
+        if always or store.get(jasp.KEY_ENABLED) is not None:
             store.remove(jasp.KEY_ENABLED)
-    elif store.enabled():
+    elif always or store.enabled():
         store.set(jasp.KEY_ENABLED, False)
 
 

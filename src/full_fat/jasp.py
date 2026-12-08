@@ -52,6 +52,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -80,6 +81,10 @@ def system() -> str:
 
 
 def run(cmd: list[str], timeout: float = 20) -> subprocess.CompletedProcess | None:
+    """Run a helper program. On macOS and Linux in a session of its own: closing the Terminal sends SIGHUP
+    to every program in the window's foreground group, often twice, and a `defaults` that Full Fat runs to
+    switch JASP's connection off would die with it."""
+    kw = {} if os.name == "nt" else {"start_new_session": True}
     env = None
     if cmd and cmd[0] == "flatpak":  # flatpak translates its labels ("Versie:"), so ask in English
         env = {k: v for k, v in os.environ.items() if k != "LANGUAGE"}
@@ -87,7 +92,8 @@ def run(cmd: list[str], timeout: float = 20) -> subprocess.CompletedProcess | No
     try:
         # errors="replace": Windows programs such as tasklist write in the console's code page, which can hold
         # bytes Python's default (the ANSI code page) can't decode
-        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, env=env,
+                              **kw)
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -218,7 +224,7 @@ def _atomic_write(path: Path, text: str) -> None:
     """Replace the file safely: through a symlink to the real file, keeping its permissions."""
     real = Path(os.path.realpath(path))
     real.parent.mkdir(parents=True, exist_ok=True)
-    tmp = real.with_name(real.name + TMP_SUFFIX)
+    tmp = real.with_name(f"{real.name}.{os.getpid()}-{threading.get_ident()}{TMP_SUFFIX}")  # one per writer
     try:
         with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:  # bytes that aren't UTF-8 stay
             f.write(text)
@@ -295,7 +301,9 @@ class Store:
             if self.exists():
                 _atomic_write(self.path, ini_remove(_read(self.path), key))
             return
-        run(["defaults", "delete", self.domain, key])
+        r = run(["defaults", "delete", self.domain, key])
+        if r is None or r.returncode < 0:  # not run, or stopped by a signal (an absent key is exit code 1)
+            raise OSError(f"defaults delete failed: {r.stderr if r else 'not found'}")
 
     def to_json(self) -> dict:
         return {"kind": self.kind, "label": self.label,

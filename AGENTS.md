@@ -11,10 +11,15 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   any program on the computer can reach JASP, so it must never stay on. `full-fat launch` switches it on, starts
   JASP, waits until JASP answers, and switches it off again, also when it fails or is stopped (`cli.connect`'s
   `finally`). Closing the Terminal (SIGHUP), logout or shutdown (SIGTERM) stop it like Ctrl+C so the `finally`
-  runs (`cli.StopSignals`, handlers not SIG_IGN so JASP gets the defaults). A second Ctrl+C waits until the
-  switch-off is done. On Windows, closing the console window, logoff and shutdown switch it off in a
-  SetConsoleCtrlHandler handler (`cli.console_close_guard`, not tried on a real Windows machine). Setup only backs up JASP's settings, records the original value and leaves it off. A user who had
-  it on before Full Fat keeps it (`link.users_own`). Only the key `rpcServerEnabled` is ever changed. Changing it
+  runs (`cli.StopSignals`, handlers not SIG_IGN so JASP gets the defaults). Only the first signal stops it,
+  later ones wait until the switch-off is done (a shell may send SIGHUP twice). Helper programs such as
+  `defaults` run in a session of their own (`jasp.run`), so the Terminal's hang-up doesn't kill them, and a
+  macOS store is written without reading it first. On Windows, closing the console window switches it off in a
+  SetConsoleCtrlHandler handler (`cli.console_close_guard`, not tried on a real Windows machine). Windows sends
+  logoff and shutdown only to console programs without user32.dll, which Python's ssl loads, so those are not
+  covered. The handler and the main thread take `cli.SETTING_LOCK` to change the setting. Setup only backs up
+  JASP's settings, records the original value and leaves it off. A user who had it on before Full Fat keeps it
+  (`link.users_own`). Only the key `rpcServerEnabled` is ever changed. Changing it
   while JASP runs is safe: JASP reads it once at start-up and writes back only keys it changed itself (see the
   end of `jasp.py`'s docstring for the source lines). On macOS go through `defaults` (cfprefsd caches plists).
   Never describe what an open connection could be used for in any public file, commit or log; the README and

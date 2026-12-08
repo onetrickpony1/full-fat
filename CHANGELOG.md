@@ -218,7 +218,8 @@
 - **Closing the Terminal while Full Fat opens JASP no longer leaves JASP's connection on.** Closing the window,
   logging out or shutting down while Full Fat opened JASP or waited for it to answer left the setting switched
   on, so every later JASP start had its connection on. Full Fat now switches it off first, also when the
-  console window is closed on Windows. Pressing Ctrl+C a second time no longer interrupts switching it off.
+  console window is closed on Windows. Pressing Ctrl+C again, or the Terminal sending its signal twice, no
+  longer interrupts switching it off.
 
 ## 0.1.0 - 2026-11-23
 
