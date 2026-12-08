@@ -41,6 +41,7 @@ v0.98.8, v0.99.0 and development on 2026-11-22):
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import ipaddress
 import json
@@ -210,16 +211,24 @@ def _read(path: Path) -> str:
         return f.read()
 
 
+TMP_SUFFIX = ".full-fat-tmp"
+
+
 def _atomic_write(path: Path, text: str) -> None:
     """Replace the file safely: through a symlink to the real file, keeping its permissions."""
     real = Path(os.path.realpath(path))
     real.parent.mkdir(parents=True, exist_ok=True)
-    tmp = real.with_name(real.name + ".full-fat-tmp")
-    with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:  # bytes that aren't UTF-8 stay
-        f.write(text)
-    if real.exists():
-        shutil.copymode(real, tmp)
-    os.replace(tmp, real)
+    tmp = real.with_name(real.name + TMP_SUFFIX)
+    try:
+        with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:  # bytes that aren't UTF-8 stay
+            f.write(text)
+        if real.exists():
+            shutil.copymode(real, tmp)
+        os.replace(tmp, real)
+    except BaseException:  # a full disk or a locked file: leave nothing behind in JASP's folder
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 # ---------------------------------------------------------------------------- settings stores

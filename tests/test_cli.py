@@ -1161,7 +1161,6 @@ def test_setup_says_how_to_undo_codex_distrust_and_is_not_done(env, monkeypatch,
     assert "Codex was told not to trust the chat folder" in out and no_config_word(out)
 
 
-
 @pytest.mark.skipif(os.name == "nt", reason="a POSIX shell stand-in")
 def test_a_broken_codex_settings_file_is_named_instead_of_blaming_the_version(env, monkeypatch, capsys):
     tmp_path, conf = env
@@ -1327,3 +1326,51 @@ def test_the_windows_installer_checks_for_an_open_full_fat_before_installing():
     text = (Path(__file__).parent.parent / "install.ps1").read_text(encoding="utf-8")
     assert text.index("if (FullFatRunning)") < text.index("tool install --force")
     assert "Close that window" in text
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs a folder this user cannot write")
+def test_connect_explains_settings_it_cannot_write(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    w = World(conf)
+    monkeypatch.setattr(jasp, "open_jasp", lambda _j: pytest.fail("opened JASP without its connection"))
+    conf.parent.chmod(0o555)
+    try:
+        assert not cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=w.running,
+                               ping=w.ping)
+    finally:
+        conf.parent.chmod(0o755)
+    out = capsys.readouterr().out
+    assert "could not switch JASP's connection on" in out and "Permission denied" in out
+    assert "Traceback" not in out and "off again" not in out
+    assert conf.read_text() == REAL and sorted(p.name for p in conf.parent.iterdir()) == ["JASP.conf"]
+
+
+def test_launch_exits_1_when_jasps_settings_cannot_be_written(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    cli.main(setup_args(tmp_path, conf))
+    w = World(conf)
+    monkeypatch.setattr(jasp, "open_jasp", lambda _j: pytest.fail("opened JASP without its connection"))
+    monkeypatch.setattr(jasp, "ping", w.ping)
+    monkeypatch.setattr(jasp, "running", w.running)
+    monkeypatch.setattr(apps, "signed_in", lambda app, exe: True)
+
+    def refuse(self, key, value):  # as Store.set does when macOS's defaults write fails
+        raise OSError("defaults write failed: Could not write domain org.jasp-stats.JASP")
+    monkeypatch.setattr(jasp.Store, "set", refuse)
+    capsys.readouterr()
+    assert cli.main(["launch", "--yes"]) == 1
+    out = capsys.readouterr().out
+    assert "could not switch JASP's connection on" in out and "Could not write domain" in out
+    assert conf.read_text() == REAL
+
+
+def test_a_failed_settings_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    conf = tmp_path / "JASP.ini"
+    conf.write_text(REAL)
+
+    def locked(src, dst):
+        raise PermissionError(13, "Access is denied", str(dst))
+    monkeypatch.setattr(jasp.os, "replace", locked)
+    with pytest.raises(PermissionError):
+        store_of(conf).set(jasp.KEY_ENABLED, True)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["JASP.ini"] and conf.read_text() == REAL

@@ -634,7 +634,16 @@ def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait) -> bool
             return False
         waiting(ui, "  Waiting for JASP to close...", lambda: not is_running())
         time.sleep(2)  # let JASP finish quitting
-    if not link.switch_on(store):
+    try:
+        on = link.switch_on(store)
+    except OSError as e:
+        name = str(getattr(e, "filename", None) or "").removesuffix(jasp.TMP_SUFFIX)
+        where = f" ({keep(name)})" if name else ""
+        ui.problem(f"Full Fat could not switch JASP's connection on, because it could not change JASP's "
+                   f"settings: {getattr(e, 'strerror', None) or e}{where}.")
+        ui.say("  Check that you can change JASP's settings (or ask whoever manages this computer), then try again.")
+        return False
+    if not on:
         ui.problem("Full Fat changed the setting, but JASP's settings still say it is off.")
         for n in j.notes:
             ui.say("  " + n)

@@ -211,6 +211,10 @@
   answered Full Fat's check with "busy", which Full Fat took for a JASP without its connection: it asked you to
   close a working JASP, and `doctor` said the same. A busy answer now counts as connected. A program other than
   JASP on JASP's port no longer makes the check crash.
+- **A chat start explains when JASP's settings can't be changed.** When Full Fat could not write JASP's settings
+  (a read-only or locked settings file, or macOS refusing the change), the chat start ended with a Python error
+  and could leave a `.full-fat-tmp` file in JASP's folder. It now says in plain words what went wrong and where,
+  leaves the setting as it was, and stops.
 
 ## 0.1.0 - 2026-11-23
 
