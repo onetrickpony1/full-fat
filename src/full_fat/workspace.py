@@ -110,14 +110,36 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# Where uv's own installer puts uv and uvx, in its order (astral.sh/uv/install.sh and install.ps1, checked
+# 2026-12-08): UV_INSTALL_DIR, CARGO_DIST_FORCE_INSTALL_DIR, UV_UNMANAGED_INSTALL (each the folder itself, or its
+# bin folder when it is Cargo's home), then XDG_BIN_HOME, XDG_DATA_HOME/../bin and ~/.local/bin. ~/.cargo/bin is
+# where older uv installers put it. The same order as install.sh's find_uv and install.ps1's FindUv.
+UV_DIR_VARS = ("UV_INSTALL_DIR", "CARGO_DIST_FORCE_INSTALL_DIR", "UV_UNMANAGED_INSTALL")
+
+
+def uv_folders() -> list[Path]:
+    out: list[Path] = []
+    for var in UV_DIR_VARS:
+        d = os.environ.get(var)
+        if d:
+            out += [Path(d), Path(d) / "bin"]
+    if os.environ.get("XDG_BIN_HOME"):
+        out.append(Path(os.environ["XDG_BIN_HOME"]))
+    if os.environ.get("XDG_DATA_HOME"):
+        out.append(Path(os.environ["XDG_DATA_HOME"]) / ".." / "bin")
+    return out + [Path.home() / ".local" / "bin", Path.home() / ".cargo" / "bin"]
+
+
 def find_uvx() -> str:
+    """uvx's absolute path when it can be found, so the chat apps start it even before PATH is updated."""
     exe = shutil.which("uvx")
     if exe:
         return exe
     name = "uvx.exe" if os.name == "nt" else "uvx"
-    for c in (Path.home() / ".local" / "bin" / name, Path.home() / ".cargo" / "bin" / name):
-        if c.is_file():
-            return str(c)
+    for d in uv_folders():
+        c = d / name
+        if c.is_file():  # XDG_DATA_HOME/../bin: resolve the folder's "..", as the system would
+            return os.path.join(os.path.realpath(d), name)
     return "uvx"
 
 

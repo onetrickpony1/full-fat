@@ -28,6 +28,10 @@
 - **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
   other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
   the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **The JASP tools start when uv was installed to its own folder.** If uv's installer put uv in the folder named by
+  `UV_INSTALL_DIR`, `CARGO_DIST_FORCE_INSTALL_DIR`, `UV_UNMANAGED_INSTALL`, `XDG_BIN_HOME` or next to
+  `XDG_DATA_HOME`, and that folder was not on PATH yet, setup wrote a bare `uvx` and the chat's JASP tools failed
+  to start. Setup now looks in the same folders, in the same order, as uv's installer and Full Fat's installers.
 - **Odd text in JASP's prompts no longer breaks setup or garbles the prompt.** The reader for JASP's prompt
   source kept a backslash at the end of a line instead of joining the lines, took the first argument of
   `QT_TRANSLATE_NOOP("context", "text")` (the context) instead of the text, and crashed on a lone surrogate

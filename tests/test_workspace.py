@@ -489,3 +489,45 @@ def test_any_spelling_of_the_unspecified_address_maps():
 def test_zero_is_the_unspecified_address_too():
     from full_fat import jasp
     assert jasp.connect_host("0") == "127.0.0.1"
+
+
+@pytest.mark.parametrize("var,sub", [
+    ("UV_INSTALL_DIR", ""), ("UV_INSTALL_DIR", "bin"), ("CARGO_DIST_FORCE_INSTALL_DIR", ""),
+    ("CARGO_DIST_FORCE_INSTALL_DIR", "bin"), ("UV_UNMANAGED_INSTALL", ""), ("UV_UNMANAGED_INSTALL", "bin"),
+    ("XDG_BIN_HOME", ""), ("XDG_DATA_HOME", "../bin"),
+])
+def test_find_uvx_where_uvs_installer_put_it(tmp_path, monkeypatch, var, sub):
+    import os
+    for v in (*workspace.UV_DIR_VARS, "XDG_BIN_HOME", "XDG_DATA_HOME"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setattr(workspace.shutil, "which", lambda name: None)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    name = "uvx.exe" if os.name == "nt" else "uvx"
+    assert workspace.find_uvx() == "uvx"
+    base = tmp_path / "custom" / "data"
+    base.mkdir(parents=True)
+    folder = (base / sub).resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text("")
+    monkeypatch.setenv(var, str(base))
+    assert workspace.find_uvx() == str(folder / name)
+
+
+def test_find_uvx_follows_uvs_order(tmp_path, monkeypatch):
+    import os
+    for v in (*workspace.UV_DIR_VARS, "XDG_BIN_HOME", "XDG_DATA_HOME"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setattr(workspace.shutil, "which", lambda name: None)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    name = "uvx.exe" if os.name == "nt" else "uvx"
+    tmp_path = tmp_path.resolve()
+    for d in (tmp_path / "home" / ".local" / "bin", tmp_path / "xdg", tmp_path / "uv"):
+        d.mkdir(parents=True)
+        (d / name).write_text("")
+    assert workspace.find_uvx() == str(tmp_path / "home" / ".local" / "bin" / name)
+    monkeypatch.setenv("XDG_BIN_HOME", str(tmp_path / "xdg"))
+    assert workspace.find_uvx() == str(tmp_path / "xdg" / name)
+    monkeypatch.setenv("UV_INSTALL_DIR", str(tmp_path / "uv"))
+    assert workspace.find_uvx() == str(tmp_path / "uv" / name)

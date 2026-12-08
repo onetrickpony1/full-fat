@@ -131,7 +131,8 @@ Pinned to `6f675f63977073d342a5f1998fe99c3511190924` (`workspace.JASP_MCP_SHA`) 
   options such as `processModels` (`QMLComponents/analysisform.cpp` `_controlOptionMeta` has no TabView case).
   `environment.md` covers both.
 - Before moving the pin, run `tests/e2e_check_jasp.py` against a running JASP. The uvx path is written as an
-  absolute path when found, so the apps work even before the shell's PATH is updated.
+  absolute path when found (`workspace.find_uvx`: PATH, then uv's installer folders in its own order, the same as
+  `install.sh`'s `find_uv`), so the apps work even before the shell's PATH is updated.
 
 ## What JASP's source says (checked 2026-11-22 at v0.98.0, v0.98.1, v0.98.8, v0.99.0, development)
 
