@@ -1478,3 +1478,11 @@ def test_adding_chatgpt_after_claude_only_defaults_to_the_app(env, monkeypatch):
     monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
     assert cli.main(app_setup_args(tmp_path, conf)) == 0
     assert state.load()["chatgpt_in"] == "app"
+
+
+def test_the_source_compiles_without_warnings():
+    import full_fat
+    src = Path(full_fat.__file__).parent
+    r = subprocess.run([sys.executable, "-W", "error", "-m", "compileall", "-q", "-f", str(src)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

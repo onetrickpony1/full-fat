@@ -587,7 +587,7 @@ BROWSER_UNAVAILABLE = {
 
 
 def chat_path(path) -> Path:
-    """A chat folder path as the system sees it: absolute, no "..", and on Linux and macOS links followed (macOS
+    r"""A chat folder path as the system sees it: absolute, no "..", and on Linux and macOS links followed (macOS
     /tmp is /private/tmp), as Codex's working folder is, which it looks its trust entry up by. On Windows only
     abspath and normpath: resolve() would turn a mapped drive into a \\server\share path and a subst drive into
     its real folder, which need not match the path Codex is started in (not checked with a real Codex there)."""

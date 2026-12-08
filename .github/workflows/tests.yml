@@ -21,6 +21,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[test]"
+      # uv tool install does not compile ahead of time, so a warning here would print on a user's first run
+      - name: compile the source with warnings as errors
+        run: python -W error -m compileall -q -f src
       - name: desktop-file-validate for the desktop entry test (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q desktop-file-utils

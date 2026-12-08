@@ -12,6 +12,10 @@
   hand" line) when `curl` is missing.
 
 ### Fixes
+- **The first run after installing no longer prints a Python warning.** A docstring in the code had a
+  backslash Python called an invalid escape, so `full-fat` showed a SyntaxWarning and a line of source before
+  setup's own output (an install does not compile the code ahead of time). CI and the tests now compile the source
+  with warnings as errors.
 - **Adding ChatGPT after a Claude-only setup now defaults to the ChatGPT app.** A Claude-only setup saved the
   Terminal as ChatGPT's place, so with the app installed, setup later suggested (and with `--yes` used) the Terminal.
   Setup now saves a place for ChatGPT only when one was chosen.
