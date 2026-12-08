@@ -101,3 +101,34 @@ def test_load_prompts_too_old():
     files = {("v0.97.1", S): "{\"aiEnabled\", false},", ("development", S): "nothing"}
     with pytest.raises(RuntimeError):
         load_prompts("0.97.1", make_fetcher(files))
+
+
+def test_line_splices_join_the_lines():
+    src = '{"k", "ab\\\ncd" "ef\\\r\ngh"},\n{"k2", "x" \\\n "y"},'
+    assert cpp_setting_string(src, "k") == "abcdefgh"
+    assert cpp_setting_string(src, "k2") == "xy"
+    # an escaped backslash followed by another literal ends the first literal
+    assert cpp_setting_string('{"k", "a\\\\" "b"},', "k") == "a\\b"
+
+
+def test_line_splice_continues_a_comment():
+    src = '{"k", "one" // note \\\n still the note\n "two"},'
+    assert cpp_setting_string(src, "k") == "onetwo"
+
+
+def test_translate_noop_gives_the_text_not_the_context():
+    src = '{"k", QT_TRANSLATE_NOOP("ctx", "Some " "text")},\n{"k2", QT_TR_NOOP("plain")},'
+    assert cpp_setting_string(src, "k") == "Some text"
+    assert cpp_setting_string(src, "k2") == "plain"
+
+
+def test_surrogate_pair_is_one_character():
+    assert cpp_setting_string(r'{"k", "a😀b"}', "k") == "a\U0001F600b"
+    assert cpp_setting_string(r'{"k", "\U0001F600"}', "k") == "\U0001F600"
+
+
+@pytest.mark.parametrize("body", [r"\uD800", r"\uDC00x", r"\uD800A", r"\U00110000", r"\UFFFFFFFF"])
+def test_lone_surrogate_and_out_of_range_escapes_never_crash(body):
+    text = cpp_setting_string('{"k", "<' + body + '>"}', "k")
+    assert text.startswith("<�") and text.endswith(">")
+    text.encode("utf-8")

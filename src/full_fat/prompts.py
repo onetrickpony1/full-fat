@@ -30,6 +30,9 @@ SIMPLE_ESCAPES = {
 }
 # Wrappers JASP could put around a literal, e.g. {"key", QStringLiteral("...")}.
 WRAPPERS = ("QStringLiteral", "QString", "QLatin1String", "QT_TR_NOOP", "QT_TRANSLATE_NOOP", "tr", "qsTr")
+# Wrappers whose first argument is a translation context, e.g. QT_TRANSLATE_NOOP("ctx", "text").
+CONTEXT_WRAPPERS = ("QT_TRANSLATE_NOOP",)
+SPLICE = re.compile(r"\\\r?\n")  # backslash-newline: removed in C++ translation phase 2
 
 
 class NotFound(Exception):
@@ -54,10 +57,18 @@ def _skip_space(src: str, i: int) -> int:
     """Skip whitespace and C++ comments."""
     n = len(src)
     while i < n:
-        if src[i].isspace():
+        sp = SPLICE.match(src, i)
+        if sp:
+            i = sp.end()
+        elif src[i].isspace():
             i += 1
         elif src.startswith("//", i):
-            j = src.find("\n", i)
+            j = i
+            while True:  # a line comment goes on past a backslash-newline
+                j = src.find("\n", j)
+                if j < 0 or not re.search(r"\\\r?$", src[i:j]):
+                    break
+                j += 1
             i = n if j < 0 else j + 1
         elif src.startswith("/*", i):
             j = src.find("*/", i + 2)
@@ -100,8 +111,15 @@ def _decode_escapes(body: str) -> str:
             size = 4 if e == "u" else 8
             digits = body[i + 1:i + 1 + size]
             if len(digits) == size and re.fullmatch(r"[0-9A-Fa-f]+", digits):
-                out += chr(int(digits, 16)).encode("utf-8")
+                cp = int(digits, 16)
                 i += 1 + size
+                low = re.match(r"\\u([dD][c-fC-F][0-9A-Fa-f]{2})", body[i:])
+                if 0xD800 <= cp <= 0xDBFF and low:  # a surrogate pair is one character
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (int(low.group(1), 16) - 0xDC00)
+                    i += 6
+                elif 0xD800 <= cp <= 0xDFFF or cp > 0x10FFFF:  # not a character: UTF-8 cannot hold it
+                    cp = 0xFFFD
+                out += chr(cp).encode("utf-8")
             else:
                 out += ("\\" + e).encode("utf-8")
                 i += 1
@@ -133,14 +151,21 @@ def _read_literal(src: str, i: int) -> tuple[str, int] | None:
         return src[paren + 1:end], end + len(end_marker)
     k = j
     n = len(src)
+    body = []
     while k < n:
+        sp = SPLICE.match(src, k)
+        if sp:  # line splice: the literal goes on as if the line break was not there
+            k = sp.end()
+            continue
         if src[k] == "\\":
+            body.append(src[k:k + 2])
             k += 2
             continue
         if src[k] == '"':
-            return _decode_escapes(src[j:k]), k + 1
+            return _decode_escapes("".join(body)), k + 1
         if src[k] == "\n":
             return None  # unterminated
+        body.append(src[k])
         k += 1
     return None
 
@@ -149,7 +174,7 @@ def cpp_setting_string(source: str, key: str) -> str | None:
     """Return the text of the settings entry {"key", "..."} in settings.cpp, or None if missing.
 
     Handles adjacent literals ("a" "b" on several lines, with comments between them), raw strings,
-    the usual escapes, and a wrapper such as QStringLiteral("...").
+    the usual escapes, line splices, and a wrapper such as QStringLiteral("...").
     """
     for m in re.finditer(r'\{\s*"%s"\s*,' % re.escape(key), source):
         i = _skip_space(source, m.end())
@@ -160,6 +185,12 @@ def cpp_setting_string(source: str, key: str) -> str | None:
                 break
             i = _skip_space(source, i + w.end())
             opened += 1
+            if w.group(1) in CONTEXT_WRAPPERS:  # skip the context argument, the text follows the comma
+                while (ctx := _read_literal(source, i)) is not None:
+                    i = _skip_space(source, ctx[1])
+                if not source.startswith(",", i):
+                    break
+                i = _skip_space(source, i + 1)
         parts = []
         while True:
             lit = _read_literal(source, i)
