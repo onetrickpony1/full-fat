@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import bisect
 import contextlib
+import errno
 import http.client
 import ipaddress
 import json
@@ -509,6 +510,233 @@ def _atomic_write(path: Path, text: str) -> None:
         raise
 
 
+# ---------------------------------------------------------------------------- Qt's lock file
+
+# QSettings saves under a QLockFile "<file>.lock": it takes the lock, reads the file again, merges the keys it
+# changed and writes the result (qsettings.cpp syncConfFile). Full Fat takes the same lock for its own read,
+# change and write, so neither undoes the other. The lock file is made with O_EXCL and holds QLockFile's lines
+# (qlockfile.cpp asFileContents): pid, program name, host name, host id, boot id. Full Fat leaves the two ids
+# empty, as Qt before 5.10 did; Qt then compares the host name. Like QLockFile (qlockfile_unix.cpp,
+# qlockfile_win.cpp, checked on qtbase's dev branch 2026-12-08), a lock is stale when its file is older than
+# 30 seconds, or when it is from this computer and its program has ended; on Linux and macOS Full Fat also
+# holds flock() on it, and a stale lock is removed only when nobody holds that.
+QT_LOCK_STALE = 30.0  # QLockFile's default staleLockTime, which QSettings uses
+QT_LOCK_WAIT = 40.0   # Full Fat gives up after this long
+
+
+class SettingsLocked(OSError):
+    """Another program kept JASP's settings locked for longer than a stale lock lasts."""
+
+
+def _process_name() -> str:
+    """The name QLockFile's processNameByPid gives this process."""
+    if os.name == "nt":
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        n = ctypes.WinDLL("kernel32").GetModuleFileNameW(None, buf, len(buf))
+        name = buf.value[:n].rsplit("\\", 1)[-1]
+        return name.rsplit(".", 1)[0] if "." in name else name
+    try:
+        exe = os.readlink("/proc/self/exe")
+    except OSError:
+        exe = os.path.realpath(sys.executable)
+    return os.path.basename(exe.removesuffix(" (deleted)"))
+
+
+def _host_name() -> str:
+    return os.environ.get("COMPUTERNAME", "") if os.name == "nt" else socket.gethostname()
+
+
+def _boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def _pid_alive(pid: int) -> bool:
+    """Is this process still running? Anything unclear counts as running."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = wintypes.HANDLE
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: there is no such process
+        try:
+            code = wintypes.DWORD()
+            return not k.GetExitCodeProcess(h, ctypes.byref(code)) or code.value == 259  # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _lock_stale(lock: Path) -> os.stat_result | None:
+    """The lock file's stat when the lock is stale (see above), else None."""
+    try:
+        st = os.stat(lock)
+        with open(lock, "rb") as f:
+            lines = f.read(4096).decode("utf-8", "replace").split("\n")
+    except OSError:
+        return None
+    if abs(time.time() - st.st_mtime) > QT_LOCK_STALE:
+        return st
+    try:
+        pid = int(lines[0])
+    except ValueError:
+        return None
+    host = lines[2] if len(lines) > 2 else ""
+    if pid <= 0 or (host and host != _host_name()):
+        return None
+    boot = lines[4] if len(lines) > 4 else ""
+    if boot and _boot_id() and boot != _boot_id():
+        return st
+    if not _pid_alive(pid):
+        return st
+    if sys.platform.startswith("linux"):  # Qt: the pid now belongs to another program
+        try:
+            name = os.path.basename(os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)"))
+        except OSError:
+            return None
+        if name != os.path.basename(lines[1] if len(lines) > 1 else ""):
+            return st
+    return None
+
+
+def _same_file(path: Path, fd: int) -> bool:
+    try:
+        a, b = os.stat(path), os.fstat(fd)
+    except OSError:
+        return False
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
+def _flock(fd: int) -> bool:
+    """flock() the lock file. False when someone else holds it; True when held or when the drive can't."""
+    try:
+        import fcntl
+    except ImportError:  # Windows: an open lock file can't be deleted, which does the same
+        return True
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        return e.errno not in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES)
+    return True
+
+
+def _remove_stale(lock: Path, st: os.stat_result) -> bool:
+    if os.name == "nt":
+        try:
+            os.remove(lock)  # fails while its owner has it open
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return True
+    try:
+        fd = os.open(lock, os.O_WRONLY)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    try:
+        now = os.fstat(fd)
+        if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino) or not _flock(fd):
+            return False  # a new lock since, or its owner is still there
+        if _same_file(lock, fd):
+            os.unlink(lock)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _take_lock(lock: Path) -> int | None:
+    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(lock, flags, 0o666)
+    except FileExistsError:
+        return None
+    except PermissionError:
+        if os.path.lexists(lock):  # Windows: a lock file that is being deleted
+            return None
+        raise
+    try:
+        if not _flock(fd):
+            os.close(fd)
+            return None
+        data = f"{os.getpid()}\n{_process_name()}\n{_host_name()}\n\n\n".encode("utf-8", "replace")
+        while data:
+            data = data[os.write(fd, data):]
+        if os.name != "nt" and not _same_file(lock, fd):  # removed as stale in between: not ours
+            os.close(fd)
+            return None
+    except BaseException:  # a full disk: leave no lock behind
+        mine = os.name == "nt" or _same_file(lock, fd)
+        if mine and os.name != "nt":
+            with contextlib.suppress(OSError):
+                os.unlink(lock)
+        os.close(fd)
+        if mine and os.name == "nt":
+            with contextlib.suppress(OSError):
+                os.remove(lock)
+        raise
+    return fd
+
+
+def _release_lock(lock: Path, fd: int) -> None:
+    if os.name == "nt":
+        os.close(fd)
+        for _ in range(500):  # as QLockFile::unlock: someone may be reading it for a moment
+            try:
+                os.remove(lock)
+                return
+            except FileNotFoundError:
+                return
+            except OSError:
+                time.sleep(0.001)
+        return
+    try:
+        if _same_file(lock, fd):
+            os.unlink(lock)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def qt_lock(path: Path):
+    """Hold Qt's lock for an INI settings file (QLockFile "<file>.lock"), waiting while another program holds
+    it. The lock sits next to the path as given: QSettings doesn't follow links for it."""
+    lock = Path(os.path.abspath(path) + ".lock")
+    deadline = time.monotonic() + QT_LOCK_WAIT
+    pause = 0.02
+    while True:
+        fd = _take_lock(lock)
+        if fd is not None:
+            break
+        st = _lock_stale(lock)
+        if st is not None and _remove_stale(lock, st):
+            continue
+        if time.monotonic() > deadline:
+            raise SettingsLocked(errno.EBUSY, "another program kept them locked for too long")
+        time.sleep(pause)
+        pause = min(pause * 2, 0.5)
+    try:
+        yield
+    finally:
+        _release_lock(lock, fd)
+
+
 # ---------------------------------------------------------------------------- settings stores
 
 @dataclass
@@ -577,24 +805,26 @@ class Store:
             raise OSError(f"defaults delete failed: {r.stderr if r else 'not found'}")
 
     def _change(self, key: str, value: str | None) -> None:
-        """Set (value) or take out (None) a key in the INI file, then read the file again: when it doesn't say
-        what was meant, put back what was there and stop."""
-        existed = self.exists()
-        text = _read(self.path) if existed else ""
-        new = ini_remove(text, key) if value is None else ini_set(text, key, value)
-        if new == text:
-            return
-        _atomic_write(self.path, new)
-        try:
-            _checked(text, _read(self.path), key, value)
-        except OSError:
-            if existed:
-                _atomic_write(self.path, text)
-            else:
-                with contextlib.suppress(OSError):
-                    os.unlink(os.path.realpath(self.path))
-            raise SettingsNotUnderstood("the file did not read back as Full Fat wrote it, so Full Fat put back "
-                                        "what was there") from None
+        """Set (value) or take out (None) a key in the INI file under Qt's lock, then read the file again: when
+        it doesn't say what was meant, put back what was there and stop."""
+        Path(os.path.abspath(self.path)).parent.mkdir(parents=True, exist_ok=True)
+        with qt_lock(self.path):
+            existed = self.exists()
+            text = _read(self.path) if existed else ""
+            new = ini_remove(text, key) if value is None else ini_set(text, key, value)
+            if new == text:
+                return
+            _atomic_write(self.path, new)
+            try:
+                _checked(text, _read(self.path), key, value)
+            except OSError:
+                if existed:
+                    _atomic_write(self.path, text)
+                else:
+                    with contextlib.suppress(OSError):
+                        os.unlink(os.path.realpath(self.path))
+                raise SettingsNotUnderstood("the file did not read back as Full Fat wrote it, so Full Fat put "
+                                            "back what was there") from None
 
     def to_json(self) -> dict:
         return {"kind": self.kind, "label": self.label,

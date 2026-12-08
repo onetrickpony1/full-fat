@@ -20,7 +20,15 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   covered. The handler and the main thread take `cli.SETTING_LOCK` to change the setting, and once the window
   is closing the main thread no longer switches it on (`cli.WINDOW_CLOSING`). Setup only backs up JASP's
   settings, records the original value and leaves it off. A user who had it on before Full Fat keeps it
-  (`link.users_own`). Only the key `rpcServerEnabled` is ever changed. Changing it
+  (`link.users_own`). Only the key `rpcServerEnabled` is ever changed. An INI file is changed under Qt's own
+  lock (`jasp.qt_lock`: `<file>.lock` next to the path as given, made with `O_EXCL` in QLockFile's format, pid,
+  program name and host name with empty host and boot ids; Full Fat waits while it exists, up to
+  `QT_LOCK_WAIT`, and treats it as stale like QLockFile: older than 30 s, or from this computer with its program
+  gone; on Linux and macOS it also holds `flock` and removes a stale lock only when nobody holds that), because
+  QSettings rereads and merges under that lock. `link.switch_off` reads an INI store again `RECHECK_AFTER` (1 s)
+  later and switches it off again if it was undone (not in the Windows console handler, which has 5 s). Checked
+  on Linux against Qt 6.12's QSettings and QLockFile; the Windows lock code (`CreateFile` share modes,
+  `GetModuleFileNameW`, `OpenProcess`) is not tried on Windows. Changing it
   while JASP runs is safe: JASP reads it once at start-up and writes back only keys it changed itself (see the
   end of `jasp.py`'s docstring for the source lines). On macOS go through `defaults` (cfprefsd caches plists).
   Never describe what an open connection could be used for in any public file, commit or log; the README and

@@ -11,7 +11,13 @@ A user who had switched the setting on before Full Fat keeps it: Full Fat record
 
 from __future__ import annotations
 
+import time
+
 from . import jasp, state
+
+# After switching the setting off, read it again this many seconds later and switch it off again if something
+# undid it (a program that saved JASP's settings without Qt's lock). INI files only: macOS keeps each key apart.
+RECHECK_AFTER = 1.0
 
 
 def record(store: jasp.Store) -> dict | None:
@@ -49,12 +55,16 @@ def switch_on(store: jasp.Store) -> bool:
     return store.enabled()
 
 
-def switch_off(store: jasp.Store) -> bool:
+def switch_off(store: jasp.Store, recheck: bool = True) -> bool:
     """Put back the value from before Full Fat. False when it stays on because it is the user's own."""
     rec = remember(store)
     if users_own(rec):
         return False
     restore(rec)
+    if recheck and store.kind == "ini":
+        time.sleep(RECHECK_AFTER)
+        if store.enabled():
+            restore(rec)
     return True
 
 

@@ -80,6 +80,8 @@ def isolated_config(tmp_path, monkeypatch, request):
         monkeypatch.setenv(var, str(home / sub))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setenv("FULL_FAT_CONFIG", str(tmp_path / "ff-config"))
+    from full_fat import link
+    monkeypatch.setattr(link, "RECHECK_AFTER", 0)  # no second's wait after each switch-off
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
     monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "none")  # never open the real ChatGPT app from a test
     from full_fat import apps

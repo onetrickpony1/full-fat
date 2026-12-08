@@ -777,7 +777,7 @@ def console_close_guard(store: jasp.Store | None, console=None):
             WINDOW_CLOSING.set()
             try:
                 with contextlib.suppress(Exception):
-                    link.switch_off(store)
+                    link.switch_off(store, recheck=False)  # Windows waits only about 5 s
             finally:
                 if locked:
                     SETTING_LOCK.release()

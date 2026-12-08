@@ -101,10 +101,10 @@ def test_a_second_ctrl_c_does_not_stop_switching_off(conf, monkeypatch):
     monkeypatch.setattr(jasp, "open_jasp", lambda j: up.append(True) or True)
     real = link.switch_off
 
-    def pressed_again(store):
+    def pressed_again(store, **kw):
         signal.raise_signal(signal.SIGINT)  # Ctrl+C again, while Full Fat switches the setting off
         time.sleep(0.05)
-        return real(store)
+        return real(store, **kw)
     monkeypatch.setattr(link, "switch_off", pressed_again)
     with pytest.raises(KeyboardInterrupt):  # the Ctrl+C still stops Full Fat, but afterwards
         cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=lambda: bool(up),
@@ -142,7 +142,7 @@ def test_closing_the_windows_console_switches_the_setting_off(conf, event, switc
 def test_a_console_close_that_fails_to_switch_off_is_quiet(conf, monkeypatch):
     console = FakeConsole()
 
-    def broken(store):
+    def broken(store, **kw):
         raise OSError("locked")
     monkeypatch.setattr(link, "switch_off", broken)
     with cli.console_close_guard(store_of(conf), console):
