@@ -462,3 +462,19 @@ def test_an_unreadable_old_file_is_left_to_the_user(tmp_path, p, monkeypatch):
     monkeypatch.setattr(Path, "read_bytes", read_bytes)
     res = build(tmp_path, p)
     assert res.dropped == ["jasp/personas/evelyn.md"] and (tmp_path / "jasp/personas/evelyn.md").exists()
+
+
+def test_listen_all_and_ipv6_addresses_make_working_urls(tmp_path):
+    from full_fat import jasp
+    assert jasp.connect_host("0.0.0.0") == "127.0.0.1" and jasp.connect_host("::") == "::1"
+    assert jasp.connect_host("[::1]") == "::1" and jasp.connect_host("192.168.1.5") == "192.168.1.5"
+    assert jasp.rpc_url("::1", 5) == "http://[::1]:5/rpc"
+    assert jasp.rpc_url("0.0.0.0", 5) == "http://127.0.0.1:5/rpc"
+    assert workspace.mcp_server("uvx", "::1", 5)["env"] == {"JASP_RPC_URL": "http://[::1]:5/rpc"}
+    assert 'JASP_RPC_URL = "http://[::1]:5/rpc"' in workspace.codex_config("uvx", "::1", 5, False)
+    ini = tmp_path / "JASP.conf"
+    ini.write_text("[General]\nrpcServerIp=0.0.0.0\nrpcServerPort=7\n")
+    j = jasp.Jasp(found=True, stores=[jasp.Store("ini", "JASP", path=ini)])
+    assert j.host_port() == ("127.0.0.1", 7)
+    ini.write_text("[General]\nrpcServerIp=::\n")
+    assert j.host_port()[0] == "::1"

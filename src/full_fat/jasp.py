@@ -319,7 +319,7 @@ class Jasp:
 
     def host_port(self) -> tuple[str, int]:
         s = self.write_store()
-        host = (s.get("rpcServerIp") if s else None) or DEFAULT_HOST
+        host = connect_host(s.get("rpcServerIp") if s else None)
         try:
             port = int((s.get("rpcServerPort") if s else None) or DEFAULT_PORT)
         except ValueError:
@@ -329,6 +329,22 @@ class Jasp:
     def enabled(self) -> bool:
         s = self.write_store()
         return bool(s and s.enabled())  # not exists(): cfprefsd may not have written the plist yet
+
+
+def connect_host(host: str | None) -> str:
+    """The address to connect to for the address JASP listens on: a listen-all address means this computer."""
+    h = (host or "").strip().strip("[]").strip()
+    if h in ("", "0.0.0.0"):
+        return DEFAULT_HOST
+    if h in ("::", "0:0:0:0:0:0:0:0"):
+        return "::1"
+    return h
+
+
+def rpc_url(host: str, port: int) -> str:
+    """JASP's connection address as a URL; an IPv6 address goes in brackets."""
+    h = connect_host(host)
+    return f"http://[{h}]:{port}/rpc" if ":" in h else f"http://{h}:{port}/rpc"
 
 
 def _xdg(env: dict, name: str, default: Path) -> Path:
@@ -610,13 +626,14 @@ def running() -> bool:
 
 def ping(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, timeout: float = 3) -> bool:
     """Does JASP answer on its connection? (JSON-RPC ping, as jasp-mcp does.)"""
+    host = connect_host(host)
     try:
         with socket.create_connection((host, port), timeout=timeout):
             pass
     except OSError:
         return False
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}).encode()
-    req = urllib.request.Request(f"http://{host}:{port}/rpc", data=body,
+    req = urllib.request.Request(rpc_url(host, port), data=body,
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:

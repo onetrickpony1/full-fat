@@ -13,6 +13,10 @@
 - **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
   the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
   often only described the plot. The instructions now give the session folder.
+- **A custom IP address in JASP's preferences no longer leaves the chat without JASP.** With `::1` in JASP's
+  preferences, launch said it was connected but the chat got an address it could not use, so JASP's tools were
+  missing. IPv6 addresses now go in brackets in every address Full Fat writes, `0.0.0.0` becomes `127.0.0.1` and
+  `::` becomes `::1`.
 - **`doctor` and `launch` report the JASP you have now, not the one found at setup.** After a JASP update they
   kept saying the old version until setup was run again. Full Fat now saves only a version you typed with
   `--jasp-version` and finds the installed version afresh each time. States from older versions still work.

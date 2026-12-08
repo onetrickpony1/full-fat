@@ -537,7 +537,7 @@ def cmd_launch(a, ui: UI) -> int:
             return 1
     j = detect_saved(st.get("settings_file"), None, st)
     m = workspace.read_manifest(folder)
-    host = m.get("host") or j.host_port()[0]
+    host = jasp.connect_host(m.get("host")) if m.get("host") else j.host_port()[0]
     port = int(m.get("port") or j.host_port()[1])
     if not connect(j, host, port, ui, start_wait=getattr(a, "wait", None) or 120):
         return 1
@@ -703,7 +703,7 @@ def cmd_doctor(a, ui: UI) -> int:
         else:
             ui.ok("JASP's connection for chats is off until Full Fat opens JASP for a chat.")
     m = workspace.read_manifest(folder)
-    host = m.get("host") or j.host_port()[0]
+    host = jasp.connect_host(m.get("host")) if m.get("host") else j.host_port()[0]
     port = int(m.get("port") or j.host_port()[1])
     if jasp.ping(host, port):
         ui.ok("JASP is open and answers.")

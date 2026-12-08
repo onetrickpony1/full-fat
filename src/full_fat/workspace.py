@@ -31,6 +31,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import __version__
+from .jasp import rpc_url
 from .prompts import Prompts
 
 # jasp-stats/jasp-mcp pull request #2 (2026-11-03, on top of main 72d9d7be): a busy JASP no longer makes the
@@ -169,7 +170,7 @@ def agents_md(prompts: Prompts, persona: str) -> str:
 
 
 def mcp_server(uvx: str, host: str, port: int, url: str = JASP_MCP_URL) -> dict:
-    return {"command": uvx, "args": uvx_args(url), "env": {"JASP_RPC_URL": f"http://{host}:{port}/rpc"}}
+    return {"command": uvx, "args": uvx_args(url), "env": {"JASP_RPC_URL": rpc_url(host, port)}}
 
 
 CLAUDE_MODEL = "opus"
@@ -216,7 +217,7 @@ def codex_config(uvx: str, host: str, port: int, careful: bool, url: str = JASP_
         "[mcp_servers.jasp]",
         f"command = {toml_str(uvx)}",
         f"args = [{args}]",
-        f'env = {{ JASP_RPC_URL = "http://{host}:{port}/rpc" }}',
+        f'env = {{ JASP_RPC_URL = "{rpc_url(host, port)}" }}',
         "# Wait longer than the connector's own 60 s for JASP, so a slow analysis gets a proper answer.",
         f"tool_timeout_sec = {CODEX_TOOL_TIMEOUT}",
     ]
