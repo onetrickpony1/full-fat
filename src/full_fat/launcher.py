@@ -350,6 +350,16 @@ def make_shortcut(lnk: Path, cmd: list[str], icon: Path) -> bool:
     return r.returncode == 0 and lnk.is_file()
 
 
+def folders(desktop: Path) -> list[Path]:
+    """The folders create() writes into, and makes when they are missing."""
+    if sys.platform.startswith("win"):
+        return [desktop]
+    if sys.platform == "darwin":
+        return []
+    share = data_home()
+    return [share / "icons" / "hicolor" / f"{s}x{s}" / "apps" for s in ICON_SIZES] + [share / "applications"]
+
+
 def create(folder: Path, desktop: Path | None = None, recorded: Iterable[str | Path] = (),
            made: list[Path] | None = None, left: list[Path] | None = None,
            lost_picture: list[Path] | None = None) -> list[Path]:

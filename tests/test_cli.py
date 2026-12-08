@@ -1028,6 +1028,44 @@ def test_uninstall_reads_an_older_single_trust_entry(env):
     assert cfg.read_text() == 'model = "x"\n'
 
 
+def test_uninstall_removes_the_empty_folders_setup_made_above_the_chat_folder(env):
+    tmp_path, conf = env
+    args = setup_args(tmp_path, conf)
+    args[args.index("--dir") + 1] = str(tmp_path / "new" / "Stats" / "ws")
+    assert cli.main(args) == 0
+    (tmp_path / "new" / "mine.txt").write_text("x")  # yours, after setup: that folder stays
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not (tmp_path / "new" / "Stats").exists() and (tmp_path / "new" / "mine.txt").exists()
+
+
+def test_uninstall_keeps_the_record_of_made_folders_with_a_kept_chat_folder(env):
+    tmp_path, conf = env
+    args = setup_args(tmp_path, conf)
+    args[args.index("--dir") + 1] = str(tmp_path / "new" / "ws")
+    assert cli.main(args) == 0
+    assert uninstall_answering("y", "n") == 0
+    assert state.load()["folders_made"] == [str(tmp_path / "new")]
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not (tmp_path / "new").exists()
+
+
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="the Linux icon and menu folders")
+def test_uninstall_removes_the_empty_icon_and_menu_folders_setup_made(env, monkeypatch):
+    tmp_path, conf = env
+    share = tmp_path / "home" / ".local" / "share"
+    (tmp_path / "home" / ".local").mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_HOME", str(share))
+    monkeypatch.setattr(launcher, "desktop_dir", lambda: tmp_path / "home" / "Desktop")
+    (share / "icons" / "hicolor" / "16x16").mkdir(parents=True)  # there before: stays
+    args = [a for a in setup_args(tmp_path, conf) if a != "--no-launcher"]
+    assert cli.main(args) == 0
+    assert (share / "applications" / "full-fat.desktop").is_file()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    left = [p.relative_to(share).as_posix() for p in share.rglob("*")]
+    assert sorted(x for x in left if not x.startswith("flatpak")) == [  # JASP's search may run flatpak
+        "icons", "icons/hicolor", "icons/hicolor/16x16"]
+
+
 def as_0_1_0(folder):
     """Make a chat folder look as Full Fat 0.1.0 left it (`git show v0.1.0:src/full_fat/workspace.py`): its
     manifest has the file hashes but no record of merges or set-aside files."""

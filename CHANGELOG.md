@@ -33,6 +33,9 @@
   you set earlier". Only a version you type, or one saved as typed, is kept as typed now. An old version that is
   still needed stays saved under its old key, so setup, doctor and launch keep working and it drops away once JASP
   passes it.
+- **Uninstall removes the empty folders setup made.** A chat folder in a folder that didn't exist yet left
+  that folder behind empty, and on Linux the folders setup made for the icon pictures and the apps menu entry
+  stayed empty too. Setup now records the folders it makes, and uninstall removes each one that is empty.
 - **Uninstall after an update from Full Fat 0.1.0 cleans up everything 0.1.0 made.** Full Fat 0.1.0 remembered
   only the last chat folder and the last Codex trust entry, and not that it made Codex's settings file. So after
   0.1.0 set up `~/Full Fat` and then a second folder, uninstall left all of `~/Full Fat`, its trust entry and

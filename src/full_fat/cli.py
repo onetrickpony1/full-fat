@@ -363,6 +363,36 @@ def check_folder(folder: Path, ui: UI) -> bool:
     return True
 
 
+def missing_folders(path: Path) -> list[Path]:
+    """The folder and those above it that are not there yet (setup makes them), the deepest first."""
+    out = []
+    while not os.path.lexists(path) and path.parent != path:
+        out.append(path)
+        path = path.parent
+    return out
+
+
+def made_folders(st: dict) -> list[str]:
+    v = st.get("folders_made")
+    return [x for x in v if isinstance(x, str) and os.path.isabs(x)] if isinstance(v, list) else []
+
+
+def remove_made_folders(recorded: list[str]) -> list[str]:
+    """Remove the folders setup made (above the chat folder, for the icons and the menu entry) that are empty
+    now, the deepest first. Returns the ones still there."""
+    home = Path.home()
+    for x in sorted(recorded, key=lambda x: len(Path(x).parts), reverse=True):
+        d = Path(x)
+        if d == home or d in home.parents:
+            continue
+        try:
+            if not d.is_symlink() and d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+        except OSError:
+            pass
+    return [x for x in recorded if os.path.lexists(x)]
+
+
 def cmd_setup(a, ui: UI) -> int:
     st = state.load()
     older = from_0_1_0(st)
@@ -411,6 +441,7 @@ def cmd_setup(a, ui: UI) -> int:
         return 1
     persona = pick_persona(a.persona or st.get("persona"), p, ui)
     host, port = j.host_port()
+    new_folders = missing_folders(folder.parent)  # the chat folder itself goes with its files at uninstall
     try:
         res = workspace.build(folder, p, persona, careful, host, port, j.plot_dirs,
                               connector_url=connector.pick_url())
@@ -485,8 +516,10 @@ def cmd_setup(a, ui: UI) -> int:
         made: list[Path] = []  # filled as files are written, so a failure halfway still records them
         left: list[Path] = []
         lost_picture: list[Path] = []
+        desktop = launcher.desktop_dir()
+        new_folders += [d for x in launcher.folders(desktop) for d in missing_folders(x)]
         try:
-            launcher.create(folder, recorded=st.get("launchers", []), made=made, left=left,
+            launcher.create(folder, desktop=desktop, recorded=st.get("launchers", []), made=made, left=left,
                             lost_picture=lost_picture)
         except OSError:
             start = len(made)
@@ -516,6 +549,7 @@ def cmd_setup(a, ui: UI) -> int:
     saved = {"dir": str(folder), "dirs": [x for x in chat_folders(st) if x != str(folder)] + [str(folder)],
              "apps": keys, "persona": persona, "careful": careful,
              "launchers": launchers + old_launchers, "settings_file": a.settings_file,
+             "folders_made": list(dict.fromkeys(made_folders(st) + [str(d) for d in new_folders if d.is_dir()])),
              "jasp_version_set": None if (a.jasp_version or "").lower() == AUTO else a.jasp_version or None,
              "jasp_version": None, "chatgpt_in": place, "claude_in": claude_in}
     legacy = getattr(a, "legacy_version", None)
@@ -1310,6 +1344,7 @@ def cmd_uninstall(a, ui: UI) -> int:
         backup = apps.codex_home() / "config.toml.before-full-fat"
         if backup.exists():
             ui.say(f"  Codex's settings from before Full Fat are kept in {keep(backup)}")
+    folders_left = remove_made_folders(made_folders(st))
     sf = state.state_file()
     if sf.exists():
         sf.unlink()
@@ -1317,11 +1352,12 @@ def cmd_uninstall(a, ui: UI) -> int:
         # Full Fat still has files in a kept folder, or a trust entry it could not take out: remember those
         # (and only those), so a later uninstall, launch or doctor still finds them
         rest = {k: v for k, v in st.items() if k not in ("launchers", "jasp_changes", "dir", "dirs",
-                                                          "codex_trust_added")}
+                                                          "codex_trust_added", "folders_made")}
         if config_gone or not left:
             for k in ("codex_config_made", "codex_home_made", "codex_backup_made"):
                 rest.pop(k, None)
-        state.save({**rest, "dir": kept[0] if kept else st.get("dir"), "dirs": kept, "codex_trust_added": left})
+        state.save({**rest, "dir": kept[0] if kept else st.get("dir"), "dirs": kept, "codex_trust_added": left,
+                    "folders_made": folders_left})
     for x in kept:
         ui.say(f"  Full Fat's files in {keep(x)} are kept, and Full Fat still knows where they are. To remove "
                f"them later: {keep(launcher.shell_command(['full-fat', 'uninstall', '--dir', x]))}")

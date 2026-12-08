@@ -67,8 +67,8 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   Codex's or Claude Code's own settings (`cli.settings_folder_problem`: their settings there would apply
   everywhere). An existing folder with other files and no manifest
   (`workspace.has_other_files`; `.DS_Store`, `desktop.ini` and `Thumbs.db` don't count, and in a setup.sh
-  folder neither do the files setup.sh wrote) is used only after a yes, never with `--yes`. The chat folder's path is `cli.chat_path`: resolved (links followed, as Codex's
-  working folder is) on Linux and macOS; on Windows only `abspath` + `normpath`, because `resolve()` turns a
+  folder neither do the files setup.sh wrote) is used only after a yes, never with `--yes`. The chat folder's
+  path is `cli.chat_path`: resolved (links followed, as Codex's working folder is) on Linux and macOS; on Windows only `abspath` + `normpath`, because `resolve()` turns a
   mapped drive into a UNC path and a subst drive into its real folder (what Codex uses there is not checked).
   Questions that delete or install take closed input as No (`ui.yes_no(on_eof=False)`).
 - **Nothing is installed without a yes.** `--yes` and the installer's no-terminal fallback never install Claude
@@ -111,6 +111,11 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   message and the launcher takes the next free name (`Full Fat 2`, `full-fat-2.desktop`, `launcher._free_path`).
   Every file goes through a temporary file and `os.replace` (`launcher._write_file`), never through a link.
   Uninstall never deletes a link at a recorded path (`launcher.remove` checks with `lstat`).
+- **Folders setup made are recorded too** (state `folders_made`, `cli.missing_folders`): the ones above the
+  chat folder that were not there, and those `launcher.folders` lists (Linux hicolor `<size>/apps` and
+  `applications`, the Windows Desktop) with any missing parents. Uninstall removes each one that is empty then,
+  the deepest first, never a link, the home folder or above (`cli.remove_made_folders`); the ones still there
+  stay recorded when the state is kept.
 - Plain English in every message a user sees. No "MCP", "RPC" or "config" in setup messages (README Notes and
   code comments may use them).
 
