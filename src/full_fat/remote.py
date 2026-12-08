@@ -90,18 +90,24 @@ def session_url(pid: int, since: float, config: Path | None = None) -> str | Non
     return None
 
 
-SAME_START = 5  # seconds of leeway between Full Fat's clock reading and Claude Code's startedAt
+SAME_START = 1  # seconds of leeway: Full Fat reads the clock just after it starts Claude Code, which is later
 
 
 def _same_folder(a: str, b: Path) -> bool:
-    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(str(b)))
+    if os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(str(b))):
+        return True
+    try:  # the same folder written another way (a short 8.3 name, a link)
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
 
 
 def folder_session_url(folder: Path, since: float, config: Path | None = None) -> str | None:
-    """The browser link of the one Claude Code session started in folder after since. For a Claude Code that
-    runs through a batch file (npm's claude.cmd on Windows): there the process Full Fat started is cmd.exe, and
-    Claude Code's record is under its own process ID. With two such sessions (two chats in the same folder
-    started at once) it can't tell which is this one, so it opens neither."""
+    """The browser link of the one interactive Claude Code session started in folder after since. Only a
+    fallback, for a Claude Code that still runs through a batch file (a .cmd that apps.npm_shim_target doesn't
+    know): there the process Full Fat started is cmd.exe, and Claude Code's record is under its own process ID.
+    With two such sessions (two chats in the same folder started at once) it can't tell which is this one, so
+    it opens neither."""
     found = []
     for f in ((config or claude_config_dir()) / "sessions").glob("*.json"):
         try:
@@ -109,6 +115,8 @@ def folder_session_url(folder: Path, since: float, config: Path | None = None) -
         except (OSError, ValueError):
             continue
         if not isinstance(data, dict) or not isinstance(data.get("cwd"), str):
+            continue
+        if data.get("kind", "interactive") != "interactive":  # not a chat in a window (older records have none)
             continue
         started = data.get("startedAt")
         if not isinstance(started, (int, float)) or started < (since - SAME_START) * 1000:

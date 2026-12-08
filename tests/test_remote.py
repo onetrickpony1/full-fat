@@ -427,6 +427,26 @@ def test_a_claude_started_through_a_batch_file_is_found_by_folder(tmp_path):
     assert remote.folder_session_url(folder, since, tmp_path) is None
 
 
+def test_the_folder_match_is_strict(tmp_path):
+    folder = tmp_path / "Full Fat"
+    folder.mkdir()
+    sid = "session_01GJRQ6enC4B5E8duDNG3uJ2"
+    since = time.time()
+    write_session(tmp_path, 600, cwd=str(folder), bridgeSessionId=sid, startedAt=int((since - 3) * 1000))
+    assert remote.folder_session_url(folder, since, tmp_path) is None  # started before Full Fat's chat
+    write_session(tmp_path, 600, cwd=str(folder), bridgeSessionId=sid, kind="background")
+    assert remote.folder_session_url(folder, since, tmp_path) is None  # not a chat in a window
+    write_session(tmp_path, 600, cwd=str(folder), bridgeSessionId=sid, kind="interactive")
+    assert remote.folder_session_url(folder, since, tmp_path) is not None
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(folder, target_is_directory=True)
+    except OSError:  # Windows without the right to make links
+        return
+    write_session(tmp_path, 600, cwd=str(link), bridgeSessionId=sid)  # the same folder, written another way
+    assert remote.folder_session_url(folder, since, tmp_path) is not None
+
+
 def test_watch_finds_a_batch_file_claude_by_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
     folder = tmp_path / "ws"
