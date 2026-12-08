@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Features
+- **`--jasp-version auto` goes back to the JASP version Full Fat finds.** A version you typed with
+  `--jasp-version` is remembered, and setup now says so when it uses it again. Run setup with
+  `--jasp-version auto` to forget it.
+- **Linux computers without `curl` can install Full Fat.** Debian ships `wget` but not `curl`, so the README's line
+  ended in "command not found", and setup then failed to install Claude Code or Codex the same way. The README
+  now also gives a `wget` line, and setup uses `wget` for the chat app's installer (and in its "install it by
+  hand" line) when `curl` is missing.
+
 ### Fixes
 - **A Microsoft Store or standalone JASP on Windows is now taken for the version it really is.** JASP's package
   number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
@@ -17,7 +26,7 @@
   links: it read AGENTS.md's new text through the link and then wrote `@AGENTS.md` through it into AGENTS.md, so
   Claude and Codex got no instructions, and a linked `.claude` or `.codex` folder shared with other projects got
   Full Fat's settings. Setup now keeps such a link under a `.old-<date>` name and writes its own file. Two runs
-  in the same second also overwrote each other's `.old` copy, losing your original text; each copy now gets a
+  in the same second also overwrote each other's `.old` copy, losing your original text. Each copy now gets a
   free name.
 - **Setup no longer turns your home folder or an existing project into a chat folder unasked.** With `--dir`
   set to the home folder, Full Fat replaced your own Codex settings, added its rules (no programs, no file
@@ -32,35 +41,63 @@
   and trusted the folder as typed (`a/../real/Full Fat`, or a path through a link such as macOS `/tmp`), while
   Codex sees the real folder, so it could ask to trust the folder again. Setup now records and trusts the real
   path. On Windows it only takes out the `..` (a mapped or subst drive keeps its letter).
-- **An effort you saved with `/effort` keeps counting after Claude Code moves an alias to a newer model.** The
-  Full Fat icon asked for high effort again when `opus` or `sonnet` had moved on and your saved level was for the
-  newer model, and with `opusplan` it ignored that Claude Code skips your own top-level effort setting for the
-  models it runs. Both now follow what Claude Code does.
-- **Ctrl+C at "Press Enter to close this window" no longer says "Stopped".** After the ChatGPT app opened, closing
-  the window that way printed a message suggesting something had gone wrong and exited with an error code. It
-  now ends with a clean exit. (Windows may still ask "Terminate batch job (Y/N)?" itself.)
-- **Linux computers without `curl` can install Full Fat.** Debian ships `wget` but not `curl`, so the README's line
-  ended in "command not found", and setup then failed to install Claude Code or Codex the same way. The README
-  now also gives a `wget` line, and setup uses `wget` for the chat app's installer (and in its "install it by
-  hand" line) when `curl` is missing.
-- **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
-  the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
-  often only described the plot. The instructions now give the session folder.
+- **Setup no longer shows a traceback when the download of JASP's instructions goes wrong.** A connection that
+  dropped mid-file, a proxy that did not answer properly and a Wi-Fi login page in another encoding each ended
+  setup with a wall of error text. Each now gives the usual plain "Could not download JASP's instructions" message.
+- **The JASP tools start when uv was installed to its own folder.** If uv's installer put uv in the folder named by
+  `UV_INSTALL_DIR`, `CARGO_DIST_FORCE_INSTALL_DIR`, `UV_UNMANAGED_INSTALL`, `XDG_BIN_HOME` or next to
+  `XDG_DATA_HOME`, and that folder was not on PATH yet, setup wrote a bare `uvx` and the chat's JASP tools failed
+  to start. Setup now looks in the same folders, in the same order, as uv's installer and Full Fat's installers.
+- **The installers find uv where you told uv to go, and stop with a clear message when a step fails.** With
+  `UV_INSTALL_DIR` set, the installers could not find uv after installing it, and the Windows installer also
+  missed `XDG_BIN_HOME`. They now look where uv's own installer puts it. Offline, the macOS and Linux installer
+  now says it could not download uv, instead of saying uv can't be found. On Windows a failed uv install, a failed
+  `uv tool dir` or a user folder whose name has accented letters ended in a confusing "missing" message, and the
+  installer left its settings and helper commands in your PowerShell window. Each step is now checked, the
+  folder name is read correctly, and nothing stays behind in your window.
+- **Running the Windows install line while a chat is open says to close it first.** Windows can't replace a
+  program that is running, so the installer stopped with only uv's "Access is denied" error. It now checks for
+  an open Full Fat before installing and asks you to close that window, and the failure message says the same.
+- **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
+  other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
+  the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **`doctor` reports the JASP you have now, not the one found at setup.** After a JASP update it kept saying the
+  old version until setup was run again. Full Fat now finds the installed version afresh each time and uses a
+  saved version only when you typed it with `--jasp-version`. A version saved by Full Fat 0.1.0 still counts
+  when it is newer than the one found, until you run setup again.
 - **A custom IP address in JASP's preferences no longer leaves the chat without JASP.** With `::1` in JASP's
   preferences, launch said it was connected but the chat got an address it could not use, so JASP's tools were
   missing. IPv6 addresses now go in brackets in every address Full Fat writes, `0.0.0.0` becomes `127.0.0.1` and
   `::` becomes `::1`.
-- **`doctor` and `launch` report the JASP you have now, not the one found at setup.** After a JASP update they
-  kept saying the old version until setup was run again. Full Fat now saves only a version you typed with
-  `--jasp-version` and finds the installed version afresh each time. Setup reuses a version you typed before and
-  says so (`--jasp-version auto` clears it). A version saved by Full Fat 0.1.0 still counts when it is newer than
-  the one found.
-- **Setup no longer shows a traceback when the download of JASP's instructions goes wrong.** A connection that
-  dropped mid-file, a proxy that did not answer properly and a Wi-Fi login page in another encoding each ended
-  setup with a wall of error text. Each now gives the usual plain "Could not download JASP's instructions" message.
-- **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
-  other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
-  the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **Full Fat no longer waits for a JASP that has quit or that you cannot see (Linux).** A JASP that had exited
+  but was not yet cleaned up by the program that started it, or one that a testing tool runs on a hidden
+  desktop (its processes carry `APPCHECK_SESSION`), counted as your open JASP. So a chat asked you to close a
+  JASP you could not see, and `doctor` said JASP was open. Full Fat now leaves both out.
+- **Full Fat no longer damages JASP's settings file.** Switching JASP's connection on or off cut a setting such
+  as your own AI prompt in two when it held certain rare line-break characters, turned bytes that aren't UTF-8
+  into question-mark symbols, and added a second `[General]` section to a file that had a byte order mark (some
+  older Windows editors add one) or a hand-written `[general]`, so JASP could start without its connection.
+  Only real line breaks split lines now, the mark is kept, the section name is matched the way Qt does, and
+  every line keeps its own line ending.
+- **On Windows with both a Microsoft Store JASP and a newer installed JASP, the chat connects first time.**
+  Full Fat switched the connection on in the Store JASP's settings but opened the other JASP, which then started
+  without it, so the first chat waited and failed. Full Fat now switches the setting of the JASP it opens, and
+  only that one. When it cannot find the newer JASP's program, it opens the Store JASP and uses its settings.
+- **Starting a second chat while JASP is busy no longer asks you to close JASP.** While an analysis ran, JASP
+  answered Full Fat's check with "busy", which Full Fat took for a JASP without its connection: it asked you to
+  close a working JASP, and `doctor` said the same. JASP's busy answer now counts as connected. A program other than
+  JASP on JASP's port no longer makes the check crash.
+- **A chat start explains when JASP's settings can't be read or changed.** When Full Fat could not read or write
+  JASP's settings (an unreadable, read-only or locked settings file, or macOS refusing the change), the chat
+  start ended with a Python error (on a Mac, with the settings tool's own output) and could leave a
+  `.full-fat-tmp` file in JASP's folder. It now says in plain words what went wrong and where (JASP's settings
+  or Full Fat's own folder), leaves the setting as it was, and stops.
+- **Closing the Terminal while Full Fat opens JASP no longer leaves JASP's connection on.** Closing the window,
+  logging out or shutting down while Full Fat opened JASP or waited for it to answer left the setting switched
+  on, so every later JASP start had its connection on. Full Fat now switches it off first, also when the
+  console window is closed on Windows (not tried on a real Windows PC yet). On Windows, logging out or shutting
+  down while Full Fat waits for JASP is still not covered. Pressing Ctrl+C again, or the Terminal sending its
+  signal twice, no longer interrupts switching it off.
 - **Uninstall removes Codex's trust entry also when a section follows it straight after.** If the blank line
   before Full Fat's trust entry in Codex's settings file was gone and another section followed the entry, uninstall
   left the entry in place. It now removes it and keeps the lines around it apart.
@@ -76,46 +113,35 @@
   folder as untrusted, setup said to choose yes when Codex asks, but Codex never asks again and ignored the
   folder's settings, so ChatGPT chats had no JASP tools. Setup and `full-fat doctor` now say what happened and
   which word to change, and setup no longer reports that it is done.
-- **The chat keeps the model and effort you chose.** The Full Fat icon started Claude Code on Opus at high effort
-  although you had chosen a model with `ANTHROPIC_MODEL` or `ANTHROPIC_DEFAULT_MODEL` (also in a settings file's
-  `env` block), an effort with `/effort` or `CLAUDE_CODE_EFFORT_LEVEL`, or a model in a settings file that starts
-  with a byte order mark, and although your administrator's settings chose them. Codex got its model the same way
-  although an older Codex's active profile chose one. Full Fat now leaves those choices alone. An effort saved
-  only for another model, or one Claude Code itself ignores for the model that starts, no longer stops Full Fat
-  from asking for high effort.
-- **The JASP tools start when uv was installed to its own folder.** If uv's installer put uv in the folder named by
-  `UV_INSTALL_DIR`, `CARGO_DIST_FORCE_INSTALL_DIR`, `UV_UNMANAGED_INSTALL`, `XDG_BIN_HOME` or next to
-  `XDG_DATA_HOME`, and that folder was not on PATH yet, setup wrote a bare `uvx` and the chat's JASP tools failed
-  to start. Setup now looks in the same folders, in the same order, as uv's installer and Full Fat's installers.
-- **Odd text in JASP's prompts no longer breaks setup or garbles the prompt.** The reader for JASP's prompt
-  source kept a backslash at the end of a line instead of joining the lines, took the first argument of
-  `QT_TRANSLATE_NOOP("context", "text")` (the context) instead of the text, and crashed on a lone surrogate
-  escape such as `\uD800`. It now joins spliced lines, reads the text, combines surrogate pairs into one
-  character and replaces a lone one with a replacement character. JASP's current prompts read the same as before.
-- **Full Fat no longer waits for a JASP that has already quit.** On Linux, a JASP that had exited but was not yet
-  cleaned up by the program that started it still counted as open, so Full Fat asked you to close a JASP you
-  could not see. Such a leftover is now ignored.
-- **The Linux test with a stand-in JASP no longer fails on Ubuntu.** The stand-in was a copy of `sleep`, which
-  some systems build as one program that quits at once when it has another name. It is now a copy of Python, and
-  the test says so clearly if the stand-in has died.
-- **Full Fat no longer damages JASP's settings file.** Switching JASP's connection on or off cut a setting such
-  as your own AI prompt in two when it held certain rare line-break characters, turned bytes that aren't UTF-8
-  into question-mark symbols, and added a second `[General]` section to a file that had a byte order mark (some
-  older Windows editors add one) or a hand-written `[general]`, so JASP could start without its connection.
-  Only real line breaks split lines now, the mark is kept, the section name is matched the way Qt does, and
-  every line keeps its own line ending.
 - **Setup and uninstall no longer crash on an unusual Codex settings file.** If the file listed its projects in a
   form Full Fat doesn't expect, held a trust level it doesn't know, wasn't plain UTF-8 text, or couldn't be
   written (read-only, or a folder in its place), setup stopped with a traceback. Full Fat now leaves the file
   untouched, says so in plain words and tells you to answer yes when Codex asks about the folder. A file that
   starts with a byte order mark now works, and removing the trust entry on uninstall restores the file,
   also when it had no final line break.
+- **The chat keeps the model and effort you chose.** The Full Fat icon started Claude Code on Opus at high effort
+  although you had chosen a model with `ANTHROPIC_MODEL` or `ANTHROPIC_DEFAULT_MODEL` (also in a settings file's
+  `env` block, which wins over the same variable in your shell), an effort with `/effort` or
+  `CLAUDE_CODE_EFFORT_LEVEL`, or a model in a settings file that starts with a byte order mark, and although
+  your administrator's settings chose them. Codex got its model the same way although an older Codex's active
+  profile chose one. Full Fat now leaves those choices alone and reads them as Claude Code does. An effort
+  `/effort` saved for one model counts only when that model starts, also after an alias such as `opus` has
+  moved to a newer model. `opusplan` counts as the two models it runs. A top-level effort that Claude Code
+  ignores for the model that starts no longer stops Full Fat from asking for high effort.
+- **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
+  the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
+  often only described the plot. The instructions now give the session folder.
+- **Odd text in JASP's prompts no longer breaks setup or garbles the prompt.** The reader for JASP's prompt
+  source kept a backslash at the end of a line instead of joining the lines, took the first argument of
+  `QT_TRANSLATE_NOOP("context", "text")` (the context) instead of the text, and crashed on a lone surrogate
+  escape such as `\uD800`. It now joins spliced lines, reads the text, combines surrogate pairs into one
+  character and replaces a lone one with a replacement character. JASP's current prompts read the same as before.
 - **The JASP tools no longer vanish from the chat just after an analysis runs.** While JASP was busy, its
   connector took a busy answer for a closed JASP and dropped all its tools for a few seconds. Full Fat now uses
   the JASP team's fix for this (jasp-mcp pull request #2). Run setup again (or the install line) to get it.
   If GitHub ever stops serving that version, setup uses the connector's main version instead of failing.
   If the tools still disappear for a moment, the assistant asks you to send "continue" instead of telling you
-  to restart; the restart advice is only for a chat that starts without them.
+  to restart. The restart advice is only for a chat that starts without them.
 - **The assistant works from what is really in JASP.** It is rarely told when you change something in JASP's
   own window, so it could work from old options and undo your change. It now reads JASP's current state
   before it works on an analysis, and again when you say you changed something.
@@ -133,9 +159,6 @@
   main variable boxes, and the model runs as "incomplete". The assistant now fills the main boxes first, starts
   from the analysis's own option descriptions, and checks the options JASP sends back after every run before
   it reports results.
-- **Full Fat no longer waits for a JASP you cannot see.** A JASP that a testing tool starts on a hidden desktop
-  (its processes carry `APPCHECK_SESSION`) was taken for your open JASP, so a chat waited for it to close and
-  `doctor` said JASP was open. Full Fat now leaves such a JASP out (Linux).
 - **Plot pictures keep reaching the browser chat when their list can't be written.** One failed write of the
   list of copied plots (a full disk, for example) quietly stopped the browser helper: no more plot copies, and
   the browser might not open. Now the copies go on, the list is written again on the next try, and if it keeps
@@ -143,27 +166,18 @@
   other's entries in that list, so uninstall finds all the copies. A browser link the system could not open
   no longer counts as opened, so a refused chat still starts again in the Terminal, and a link that opened
   is no longer forgotten when the helper is slow to stop.
-- **On Windows with both a Microsoft Store JASP and a newer installed JASP, the chat connects first time.**
-  Full Fat switched the connection on in the Store JASP's settings but opened the other JASP, which then started
-  without it, so the first chat waited and failed. Full Fat now switches the setting of the JASP it opens, and
-  only that one. When it cannot find the newer JASP's program, it opens the Store JASP and uses its settings.
-- **The installers find uv where you told uv to go, and stop with a clear message when a step fails.** With
-  `UV_INSTALL_DIR` set, the installers could not find uv after installing it, and the Windows installer also
-  missed `XDG_BIN_HOME`. They now look where uv's own installer puts it. Offline, the macOS and Linux installer
-  now says it could not download uv, instead of saying uv can't be found. On Windows a failed uv install, a failed
-  `uv tool dir` or a user folder whose name has accented letters ended in a confusing "missing" message, and the
-  installer left its settings and helper commands in your PowerShell window. Each step is now checked, the
-  folder name is read correctly, and nothing stays behind in your window.
 - **The Windows icon no longer asks "Terminate batch job (Y/N)?", and its window stays open after Ctrl+C.** The
   icon ran Full Fat through a Command Prompt script. That script asked the question at the end of every chat in
   which you had pressed Ctrl+C (the usual way to stop a reply), closed the window at once on Y, and missed the
   exit code Ctrl+C leaves, so the window could close before you read its last lines. The icon now starts Full
   Fat itself, which sets up its window and waits for Enter after an error or a Ctrl+C. Run setup again (or the
-  install line) to get the new icon; an older icon you pinned to the taskbar or Start keeps working. This
-  follows from how Command Prompt works and has not been tried on a real Windows PC yet.
-- **The Windows icon works for chat folders with % in their name or a backslash at the end.** The icon's script
-  had the folder in its text, where Command Prompt read `%NAME%` as a variable. The icon no longer holds the
-  folder: Full Fat opens the one setup made.
+  install line) to get the new icon. An older icon you pinned to the taskbar or Start keeps working. This
+  follows from how Command Prompt works and has not been tried on a real Windows PC yet. The icon
+  also works for chat folders with % in their name or a backslash at the end: it no longer holds the folder,
+  where Command Prompt read `%NAME%` as a variable, and Full Fat opens the one setup made.
+- **Ctrl+C at "Press Enter to close this window" no longer says "Stopped".** After the ChatGPT app opened, closing
+  the window that way printed a message suggesting something had gone wrong and exited with an error code. It
+  now ends with a clean exit.
 - **Setup no longer crashes on Windows when an error message names a folder with accented letters.** When the
   Desktop shortcut could not be saved (for example because Windows' folder protection blocked it) and your user
   folder had a letter such as ü in its name, Python could not read PowerShell's error text and setup stopped
@@ -178,13 +192,12 @@
   Codex runs with Node. A script it doesn't recognise, or a Claude Code whose install step did not finish, is
   used as before, and then Full Fat finds the browser chat by its folder and start time. Not tried on a real
   Windows PC yet.
-- **Running the Windows install line while a chat is open says to close it first.** Windows can't replace a
-  program that is running, so the installer stopped with only uv's "Access is denied" error. It now checks for
-  an open Full Fat before installing and asks you to close that window, and the failure message says the same.
 - **Setup no longer writes over your own "Full Fat" icon.** A file you made at the name Full Fat uses for its
   icon (on the Desktop or in the applications menu) was replaced, and uninstall later deleted it. If that name
   was a link, the file it pointed to was overwritten. Full Fat now replaces only an icon it made and recorded,
-  leaves anything else alone with a message, and calls its own icon "Full Fat 2" instead.
+  leaves anything else alone with a message, and calls its own icon "Full Fat 2" instead. Uninstall
+  also leaves a link alone: a recorded icon replaced by a link to a file that looked like Full Fat's was deleted,
+  and now only real files are removed.
 - **Uninstall removes every carton picture setup put in place (Linux).** When one icon size could not be
   written (for example because another program's `full-fat.png` was already there), the sizes written before
   it were not recorded, so uninstall left them behind. Setup now records each picture as soon as it is written.
@@ -196,8 +209,15 @@
   Desktop, also when the icon was called "Full Fat 2" or when there was no Desktop folder and the icon was only
   in the apps menu. It now gives the icon's real name and place, and on Linux also points to the apps menu. A
   second Linux icon now shows its own name ("Full Fat 2"), so two icons no longer share a label.
-- **Uninstall leaves a link alone.** If a recorded Full Fat icon had been replaced by a link to a file that
-  looked like Full Fat's, uninstall deleted the link. It now removes only real files.
+- **Uninstall cleans up every chat folder setup made, and no longer forgets one you keep.** After setup in a
+  second chat folder (`--dir`), uninstall cleaned only the last one: it left the first folder's files without
+  a word and removed Codex's trust entry only for the last folder, and when you had no Codex settings before,
+  it left an empty settings file. Answering No to deleting a chat folder's files still deleted Full Fat's
+  record of it, so a second uninstall (and launch and doctor) looked in `~/Full Fat` instead and did nothing,
+  and a Codex trust entry it had to leave could never be taken out. Setup now remembers every chat folder it
+  makes. Uninstall asks about each one in turn, removes the trust entry for each folder Full Fat trusted, and
+  deletes the Codex settings file and folder it made if nothing else is in them. A folder you keep, or a
+  trust entry it has to leave, stays on record, and uninstall shows the line to remove it later.
 - **Uninstall no longer leaves files behind after setup ran more than once.** Running setup again forgot
   `CLAUDE.md`, and a persona or `/annotate` command that the newer JASP no longer has, so uninstall left them
   and the chat folder. Setup now keeps track of them, and removes its own files that it no longer writes
@@ -206,24 +226,6 @@
   to these files, but uninstall deleted them whole, with your own servers, hooks and rules in them. Uninstall
   now takes out only Full Fat's entries, keeps any of its values you changed, and deletes a file only when
   Full Fat made it and nothing of yours is left in it. Files and sections you made stay, even when empty.
-- **Uninstall removes Codex's trust entry for every chat folder.** After setup with a second chat folder
-  (`--dir`), uninstall removed only the last folder's entry from Codex's settings, and when you had no Codex
-  settings before, it left an empty settings file. It now removes the entry for each folder Full Fat trusted,
-  and deletes the settings file and Codex folder it made if nothing else is in them. It also tells you that
-  the files in earlier chat folders are left as they are.
-- **Starting a second chat while JASP is busy no longer asks you to close JASP.** While an analysis ran, JASP
-  answered Full Fat's check with "busy", which Full Fat took for a JASP without its connection: it asked you to
-  close a working JASP, and `doctor` said the same. JASP's busy answer now counts as connected. A program other than
-  JASP on JASP's port no longer makes the check crash.
-- **A chat start explains when JASP's settings can't be changed.** When Full Fat could not write JASP's settings
-  (a read-only or locked settings file, or macOS refusing the change), the chat start ended with a Python error
-  and could leave a `.full-fat-tmp` file in JASP's folder. It now says in plain words what went wrong and where
-  (JASP's settings or Full Fat's own folder), leaves the setting as it was, and stops.
-- **Closing the Terminal while Full Fat opens JASP no longer leaves JASP's connection on.** Closing the window,
-  logging out or shutting down while Full Fat opened JASP or waited for it to answer left the setting switched
-  on, so every later JASP start had its connection on. Full Fat now switches it off first, also when the
-  console window is closed on Windows. Pressing Ctrl+C again, or the Terminal sending its signal twice, no
-  longer interrupts switching it off.
 
 ## 0.1.0 - 2026-11-23
 
