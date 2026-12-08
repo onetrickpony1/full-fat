@@ -218,7 +218,8 @@ What CI proves, and only this:
   in claude.ai/code on 2026-11-23: a link to a real file in the folder opens (relative or absolute path); JASP's
   own path shows "Couldn't load this file"; a symlink in the folder does nothing, and Read asks for it as
   outside the folder. So copy, don't link, and don't widen Claude's write access. `templates/environment.md`
-  tells the assistant to read the copy and link to it.
+  tells the assistant to read the copy and link to it, with the session folder in the path (a plot's `data` is
+  relative to the folder holding `resources/` in `jaspResultsRds`; JASP v0.99.0 `tempfiles.cpp`).
 
 ## The ChatGPT app route
 

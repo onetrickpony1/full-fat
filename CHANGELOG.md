@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Fixes
+- **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
+  the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
+  often only described the plot. The instructions now give the session folder.
 - **Odd text in JASP's prompts no longer breaks setup or garbles the prompt.** The reader for JASP's prompt
   source kept a backslash at the end of a line instead of joining the lines, took the first argument of
   `QT_TRANSLATE_NOOP("context", "text")` (the context) instead of the text, and crashed on a lone surrogate
