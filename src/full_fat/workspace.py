@@ -68,7 +68,6 @@ def uvx_args(url: str = JASP_MCP_URL) -> list[str]:
         "--with", "mcp<2", "--from", f"jasp-mcp @ {url}", "jasp-mcp"]
 
 
-UVX_ARGS = uvx_args()
 # jasp-mcp gives up on a JASP call after a fixed 60 s, with no setting to change that. Codex's own limit for a
 # tool call (tool_timeout_sec, default 60 s) is set above it, so the connector's answer always gets through.
 CODEX_TOOL_TIMEOUT = 120

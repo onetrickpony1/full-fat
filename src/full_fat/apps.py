@@ -622,7 +622,6 @@ def launch_command(app: App, exe: str, intro: str, folder: Path | None = None,
 # absolute folder) is the folder it works in and `prompt` the first message
 # (https://learn.chatgpt.com/docs/reference/commands). `mode=codex` opens it on the Codex side.
 
-DESKTOP_APP = "the ChatGPT app"
 MAC_APP_DIRS = ("/Applications", "~/Applications")
 MAC_APP_NAMES = ("ChatGPT.app", "Codex.app")
 

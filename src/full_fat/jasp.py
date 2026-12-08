@@ -716,12 +716,3 @@ def open_jasp(j: Jasp) -> bool:
         return True
     except OSError:
         return False
-
-
-def wait_closed(poll: float = 2.0, timeout: float | None = None, is_running=running) -> bool:
-    start = time.monotonic()
-    while is_running():
-        if timeout is not None and time.monotonic() - start > timeout:
-            return False
-        time.sleep(poll)
-    return True

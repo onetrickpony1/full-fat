@@ -79,8 +79,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   folder it made in state `dirs` (`cli.chat_folders` also reads `dir` and the trust list, for older states).
   Uninstall offers the folder in `dir` (or `--dir`), then each other one that still has a manifest, one question
   each (paths compared resolved, so an old record of the same folder is not asked twice). When a folder is kept
-  (No) or a trust block is left, `state.json` stays with only those (`dir`, `dirs`, `codex_trust_added`) and the
-  `uninstall --dir` line is shown; launchers and JASP changes, which are undone, are dropped from it. Claude
+  (No) or a trust block is left, `state.json` is written again with those (`dir`, `dirs`, `codex_trust_added`)
+  and the `uninstall --dir` line is shown. It keeps its other keys too (apps, persona, JASP settings file and so
+  on); `launchers` and `jasp_changes`, which are undone, are dropped, and so are the `codex_*_made` keys once
+  there is no trust entry left (or the Codex settings file is gone). Claude
   Code has no supported trust setting, so don't edit `~/.claude.json`.
 - **The chat folder's name has a space** (`Full Fat`). Quote it in every script and command, and wrap paths in
   `ui.keep()` in messages, or the line wrapping splits them.
@@ -332,9 +334,10 @@ false.
   (`cli.run_chat`); only the Terminal-only chat on Linux and macOS is still exec'd. A helper thread
   (`remote.Helper`) polls `<CLAUDE_CONFIG_DIR or ~/.claude>/sessions/<child pid>.json` for `bridgeSessionId` and
   opens `https://claude.ai/code/<id>` with the system's opener, until Claude Code ends. On Windows an npm shim
-  (`claude.cmd`, `codex.cmd`) is started as Node plus its script (`apps.npm_shim_target`, which reads only
-  cmd-shim's fixed last line and keeps the `.cmd` for anything else), so the child is Claude Code itself and no
-  cmd.exe can ask "Terminate batch job". Only when a `.cmd`/`.bat` is still run is the child cmd.exe; then the
+  (`claude.cmd`, `codex.cmd`) is started without cmd.exe (`apps.npm_shim_target`): it reads the shim's lines
+  from the end, notes its `SET "_prog=..."` lines (`%_prog%` must be Node), and runs Node plus the script, or
+  the `.exe` the shim names directly when that file really is a program. For anything else it keeps the `.cmd`. So the child is Claude Code
+  itself and no cmd.exe can ask "Terminate batch job". Only when a `.cmd`/`.bat` is still run is the child cmd.exe; then the
   helper takes the one session record whose `cwd` is the chat folder (string, then `os.path.samefile`), whose
   `kind` is "interactive" when it has one, and whose `startedAt` is at most 1 s before the start
   (`remote.folder_session_url`; two such records open nothing). That file is Claude
@@ -367,7 +370,7 @@ false.
   or close it. A zombie (state Z or X in `/proc/<pid>/stat`) is not open and is skipped (only with one thread: a Z main thread with others running is alive).
   An unreadable environ of a live process counts as the user's JASP (the old behaviour: at worst Full Fat waits for
   JASP to close; it never opens a second JASP over the user's). Every caller (`_connect`'s "close JASP" wait and
-  its "JASP closed again" check, `doctor`, `wait_closed`) goes through `running()`.
+  its "JASP closed again" check, `doctor`) goes through `running()`.
 - The icon: `assets/icon/` has the SVG sources, their generators and Inter's licence (the "FF" outlines are
   Inter Black, OFL 1.1). `python3 -I assets/icon/build.py` (rsvg-convert, magick) writes `src/full_fat/icons/`
   (PNGs, `.ico`, `.icns`), which ships as package data. Linux: hicolor PNGs, `Icon=` is the absolute path of
