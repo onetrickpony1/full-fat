@@ -3,7 +3,7 @@
 Full Fat lets you talk to Claude or ChatGPT about your JASP analyses, using a subscription you already pay
 for (Claude Pro or Max through Claude Code, or ChatGPT Plus or Pro through Codex). The chat inside JASP needs a
 paid API key or uses small free models. With Full Fat, the full models read your data and results, run
-analyses and write annotations in JASP through JASP's own connection for AI apps (its MCP server). Full Fat is
+analyses and write annotations in JASP through JASP's own connection for AI apps. Full Fat is
 a setup tool: it downloads JASP's own AI instructions for the JASP version you have, makes a chat folder plus a
 "Full Fat" icon on your Desktop, and opens JASP with that connection switched on whenever you start a chat.
 
@@ -29,6 +29,7 @@ Type a number and press Enter [1]: 1
   OK: Chat folder ready: /Users/you/Full Fat (JASP instructions from v0.99.0, persona alfred).
   Getting the link between the chat and JASP ready (the first time this takes a minute)...
   OK: The chat can reach JASP's tools.
+  If your Mac asks whether Terminal may use your Desktop folder, click Allow.
   OK: "Full Fat" icon: /Users/you/Desktop/Full Fat.command
 
 == Done
@@ -36,7 +37,7 @@ To chat about your JASP work:
   Double-click "Full Fat" on your Desktop.
   Full Fat opens JASP for you. If JASP is already open, it may ask you to close it first, so save your
   work in JASP before you start.
-The first time you start a chat:
+The first time you start a chat in the Terminal:
   - Claude shows a few welcome screens (for example a choice of colours). Press Enter on each.
   - Claude asks whether you trust the chat folder. Press the Down arrow once, so that "Yes, I trust this
   folder" is picked, then press Enter. (Enter alone picks "No, exit".)
@@ -68,7 +69,8 @@ Start a chat now? [Y/n]
 - **"Full Fat" icon**, a milk carton, on the Desktop (and in the applications menu on Linux). It opens JASP
   connected (or reconnects to it), then starts the chat with a short greeting that says what you can ask.
 - **Top model at high effort from the start**: Claude Opus in Claude Code, GPT-6.2 Astra in Codex. A model
-  you pick with `/model` and save as your default is kept for the next chats.
+  you have already chosen (with `/model` or in your settings) is kept, and so is an effort you chose in Claude
+  Code.
 - **Claude in your browser too.** A Claude chat also opens at claude.ai/code, as "Full Fat", where tables
   show as tables and approval questions are buttons. The Terminal window keeps the chat running. If your
   Claude Code or your sign-in can't do that, the chat stays in the Terminal.
@@ -80,14 +82,19 @@ Start a chat now? [Y/n]
   without asking, as in JASP's own assistant. Writing a report or an annotation, recombining results and
   loading a data file ask first. `--careful` makes it ask before every change to JASP.
 - **`full-fat doctor`** checks everything and says how to fix each problem. `full-fat uninstall` removes the
-  icon and the files Full Fat made in the chat folder, and puts JASP's setting back. In `.mcp.json` and
-  `.claude/settings.json` it takes out only Full Fat's entries, so your own servers, hooks and rules stay.
-- **Safe to run again.** It updates the chat folder without deleting anything you put there.
+  icon and the files Full Fat made in each chat folder (it asks about each one), and puts JASP's setting back.
+  In `.mcp.json` and `.claude/settings.json` it takes out only Full Fat's entries, so your own servers, hooks and rules stay.
+- **Safe to run again.** It updates the chat folder without deleting anything you put there, keeps a copy of any
+  file of yours it would change, and never writes through a link. It won't make your home folder a chat folder,
+  and asks before it uses a folder that already has other files in it.
 
 ## Install
 
 You need JASP 0.98 or newer ([download](https://jasp-stats.org/download/)) and a Claude Pro or Max, or ChatGPT
 Plus or Pro, subscription.
+
+Running the same line again updates Full Fat and runs the setup again. On Windows, close any open Full Fat
+window first: Windows can't replace a program that is running, and the installer asks you to close it.
 
 ### Windows
 
@@ -127,7 +134,6 @@ If it says `curl: command not found` (Debian does not include `curl`), use this 
 wget -qO- https://raw.githubusercontent.com/onetrickpony1/full-fat/main/install.sh | sh
 ```
 
-Running the same line again updates Full Fat and runs the setup again.
 
 ## Use
 
@@ -192,7 +198,7 @@ full-fat launch           open JASP connected, then start the chat (the icon run
                           --open-in browser|terminal: Claude in the browser too, or only here
                           --open-in app|terminal: where a ChatGPT chat opens this time
 full-fat doctor           check everything and say how to fix problems
-full-fat uninstall        remove the icon and Full Fat's files, put JASP's setting back
+full-fat uninstall        remove the icon and Full Fat's files (asks about each chat folder), put JASP's setting back
 ```
 
 Setup options:
@@ -201,9 +207,11 @@ Setup options:
 --app claude|codex|both   which chat app to set up (asked if not given)
 --persona NAME            JASP persona: alfred (default), socrates, evelyn or none
 --careful / --no-careful  ask before every change to JASP (remembered)
---dir DIR                 chat folder (default "~/Full Fat")
---jasp-version X.Y.Z      use these JASP instructions instead of the installed version's
---yes                     ask nothing and never wait (for scripts); never installs the chat apps
+--dir DIR                 chat folder (default "~/Full Fat", or the one used last time)
+--jasp-version X.Y.Z      use these JASP instructions instead of the installed version's (remembered)
+--jasp-version auto       forget that version and use the installed one again
+--yes                     ask nothing and never wait (for scripts); never installs the chat apps and never
+                          uses a folder that already has other files in it
 --install-apps            install Claude Code or Codex without asking, also with --yes
 --open-in browser         Claude chats: in the Terminal and the browser (the default)
 --open-in app             ChatGPT chats: in the ChatGPT app (the default when it is installed)
@@ -223,15 +231,25 @@ window it ran in.
   are refused with a link to the download page. A version with no release tag (a nightly) uses the newest
   instructions from JASP's development branch. Full Fat uses the version JASP reports, which can be behind: on
   Linux the Flatpak version of JASP can report an older version than it is. Use `--jasp-version` to set it.
+  Setup remembers a version you typed and says so when it uses it again. `--jasp-version auto` goes back to the
+  version Full Fat finds. Otherwise Full Fat reads the installed version each time, so `full-fat doctor`
+  follows a JASP update.
 - **JASP's first start** asks whether it should check for updates. Answer it: JASP only connects to the chat
   after that. Full Fat reminds you when you start a chat.
 - **What changes in JASP.** Only one setting: `rpcServerEnabled`, the "Enable MCP server" box under
   Preferences > AI > MCP. Full Fat switches JASP's AI link on only while a Full Fat chat has JASP open,
   because while it is on, other programs on the computer can reach JASP. JASP reads the setting once, when
-  it starts, so Full Fat switches it on, opens JASP, and switches it off again as soon as JASP answers. That
+  it starts, so Full Fat switches it on, opens JASP, and switches it off again as soon as JASP answers. It also
+  switches it off when you press Ctrl+C or close the Terminal window while it waits for JASP (on Windows,
+  closing the window has not been tried on a real PC, and logging out or shutting down then is not covered). That
   JASP stays connected until you close it, and JASP opened in the usual way has no connection. If you had
   ticked the box yourself before Full Fat, it stays on. A backup of JASP's settings is kept in Full Fat's
   own folder, and `full-fat uninstall` puts the old value back.
+- **The chat folder.** Setup uses `~/Full Fat`, or the folder you give with `--dir` (remembered). It refuses your
+  home folder, the folders above it and the folders that hold Claude Code's or Codex's own settings, because the
+  chat folder's settings would then apply to all your work. A folder that already has other files in it is
+  used only after you say yes (with `--yes`, setup stops instead). Setup never writes through a link: a linked
+  file or folder in its way is kept under a `.old-<date>` name, as is a file of yours it would change.
 - **Which tools ask.** Without asking: creating and running analyses, and reading data, analyses and results.
   Always asking: writing a report (`write_report`), writing an annotation (`analysis_createAnnotation`),
   recombining results (`analysis_composeResults`) and loading a data file (`data_load`). With `--careful`,
@@ -265,7 +283,8 @@ window it ran in.
   claude.ai/code. If Claude Code stops with an error within a few seconds (an admin can switch Remote Control
   off for a Team, Enterprise or Education plan), Full Fat says so and starts the chat again in the Terminal
   only. The chat runs on your computer: closing the Terminal window ends it, and `/exit` archives it on
-  claude.ai. Tried on Linux with Claude Code 2.1.330 and a Max plan.
+  claude.ai. Tried on Linux with Claude Code 2.1.330 and a Max plan. On Windows, a Claude Code installed with
+  npm is started directly, without Command Prompt in between (not tried on a real Windows PC yet).
 - **Plots in the browser.** The browser only opens files inside the chat folder, and JASP keeps its plots in
   its own temp folder. So while a Claude chat is open in the browser, the same helper copies every PNG below
   JASP's temp folder into `plots/` in the chat folder, at the same path, and the chat links to the copy. The
@@ -273,9 +292,11 @@ window it ran in.
   `full-fat uninstall` deletes them (but not a file you changed or put there). The ChatGPT app shows plots
   itself, so nothing changes there.
 - **Models.** The icon starts the chat on Opus (Claude Code) or GPT-6.2 Astra (Codex) at high effort, by
-  passing them when it starts the app. It leaves them out when your own settings already choose a model or
-  an effort: when you pick a model with `/model` in Claude Code, Claude saves it as your default, and the
-  next chats use it. Each chat starts at high effort unless Claude Code's settings set an effort level. The
+  passing them when it starts the app. It leaves either out when you have already chosen it. In Claude Code
+  that is `/model` or `/effort` (Claude Code saves them as your default), `ANTHROPIC_MODEL`,
+  `ANTHROPIC_DEFAULT_MODEL` or `CLAUDE_CODE_EFFORT_LEVEL` (also in a settings file's `env` block), or Claude
+  Code's settings files, your administrator's included. An effort saved for one model counts only when that
+  model starts. In Codex, a model in your own settings file (or its active profile) is kept. The
   chat folder's own settings don't set a model, so they never override yours. High effort on the top model
   uses a plan's limits faster: if you hit your limit, type `/model` to pick a lighter model or `/effort` to
   lower the effort. If Codex says your plan can't use its model, type `/model` and pick another one.
@@ -284,9 +305,13 @@ window it ran in.
   Codex chat in the folder starts at high effort. `/model`, or the picker under the message box in the app,
   changes it for that chat.
 - **Folder trust.** Codex only uses the folder's settings when the folder is trusted, so setup adds a trust
-  entry for the chat folder to `~/.codex/config.toml` (and nothing else), and `full-fat uninstall` removes it
-  again. Claude Code has no supported way to do that, so it asks once. Its question starts on "No, exit":
-  press the Down arrow, then Enter.
+  entry for the chat folder to `~/.codex/config.toml` (and nothing else). If that file was already there, a copy
+  is kept as `config.toml.before-full-fat`. `full-fat uninstall` removes the entry for every chat folder Full
+  Fat trusted, and the settings file and `~/.codex` if Full Fat made them and nothing else is in them. If your
+  settings already mark the folder as untrusted, Full Fat leaves that alone: setup ends with "Almost done", and
+  setup and `full-fat doctor` say which word to change. A settings file Full Fat can't safely change is left
+  as it is, and Codex asks about the folder: choose yes. Claude Code has no supported way to trust a folder, so
+  it asks once. Its question starts on "No, exit": press the Down arrow, then Enter.
 - **Tested on** Linux (JASP 0.98.1 Flatpak) with Claude Code and Codex, and with the ChatGPT app 26.1111 for
   Linux. Nobody has tried Full Fat on a real Windows PC or Mac yet. What CI checks, on every push:
   - unit tests on Linux, macOS and Windows (Python 3.11 and the newest);
@@ -301,12 +326,15 @@ window it ran in.
     connection. The chat app is a stand-in;
   - on an Intel Mac, the connector starts (its packages install there).
 - **The icon.** On Linux the carton goes into `~/.local/share/icons/hicolor/<size>/apps/full-fat.png`. On
-  Windows the Desktop gets a shortcut, "Full Fat", with the carton (kept in `%APPDATA%\full-fat`); it starts
-  `full-fat.exe launch` in a window of its own. If the shortcut can't be made, `Full Fat.cmd` goes on the
-  Desktop instead, which opens the same window.
-  On macOS Full Fat sets the carton as the Finder icon of `Full Fat.command`; if that fails, the file keeps
-  Terminal's icon. Uninstall removes all of these. The "FF" letters are outlines from the Inter typeface (SIL
-  Open Font License 1.1, see `assets/icon/OFL-Inter.txt`).
+  Windows the Desktop gets a shortcut, "Full Fat", with the carton (kept in `%APPDATA%\full-fat`). It starts
+  `full-fat.exe launch --window` itself, with no Command Prompt in between, so a Ctrl+C in the chat never asks
+  "Terminate batch job (Y/N)?", and after an error the window waits for Enter. The shortcut doesn't hold the
+  chat folder: Full Fat opens the one setup last made. If the shortcut can't be made, `Full Fat.cmd` goes on the
+  Desktop instead, which opens the same window. On macOS Full Fat sets the carton as the Finder icon of
+  `Full Fat.command`; if that fails, the file keeps Terminal's icon. If something that isn't Full Fat's icon
+  already has its name, setup leaves it alone and calls its own icon "Full Fat 2". Uninstall removes all of
+  these. The "FF" letters are outlines from the Inter typeface (SIL Open Font License 1.1, see
+  `src/full_fat/icons/OFL-Inter.txt`).
 - **Quirks of JASP and its connector** (seen with JASP 0.99.0). Full Fat pins jasp-mcp to the JASP team's fix
   for tools that vanished for a few seconds just after an analysis ran (upstream pull request #2, not merged
   yet), and keeps it on the MCP Python SDK 1.x. If GitHub ever stops serving that commit, setup uses the
@@ -318,8 +346,8 @@ window it ran in.
     before it works on an analysis.
   - jasp-mcp gives up on a call after 60 seconds, with no setting to change that, while JASP keeps working. The
     assistant asks for results in steps of 45 seconds at most. After three checks it asks you to send
-    "continue", and after an unclear error it reads the analysis again instead of starting over. Codex is told to wait 120 seconds for a JASP tool, longer
-    than its usual 60.
+    "continue", and after an unclear error it reads the analysis again instead of starting over. Codex is told
+    to wait 120 seconds for a JASP tool, longer than its usual 60.
   - Boxes inside a model (for example Independent X and Moderator W in a Process model) are emptied without an
     error when they are set in the same call as the main variable boxes they pick from. The assistant sets the
     main boxes first and checks the options JASP sends back after every run.

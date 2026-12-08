@@ -14,8 +14,10 @@ Full Fat is a setup tool that runs on your own computer. It:
   persona prompts in [jasp-stats/jasp-desktop](https://github.com/jasp-stats/jasp-desktop));
 - writes configuration files for Claude Code and Codex CLI into a folder on your computer (`~/Full Fat` unless
   you choose another), and a "Full Fat" launcher icon. During a Claude chat in the browser it copies JASP's
-  plot images into that folder. `full-fat uninstall` removes only the files it wrote;
-- adds a trust entry for that folder to Codex's settings (`~/.codex/config.toml`) when you set up Codex;
+  plot images into that folder. `full-fat uninstall` removes only what it wrote and you have not changed: its
+  own files, and its own entries in settings files it shares with you;
+- adds a trust entry for that folder to Codex's settings (`~/.codex/config.toml`, after keeping a copy of an
+  existing file as `config.toml.before-full-fat`) when you set up Codex;
 - can run the official installers of Claude Code (Anthropic) and Codex CLI (OpenAI) when you answer yes (or
   when you run it with `--install-apps`), and their sign-in commands when you agree to it;
 - starts Claude Code or Codex in that folder when you double-click the icon, and opens JASP for it. A Claude
@@ -28,7 +30,8 @@ Everything that is downloaded, and from where:
   for Full Fat if your computer has no suitable one;
 - **Full Fat itself**, from this GitHub repository;
 - **JASP's prompts**, from github.com/jasp-stats/jasp-desktop (raw.githubusercontent.com), at every setup;
-- **jasp-mcp**, JASP's official connector, from github.com/jasp-stats/jasp-mcp at a fixed version, and the
+- **jasp-mcp**, JASP's official connector, from github.com/jasp-stats/jasp-mcp at a fixed version (or the
+  connector's main version, if GitHub no longer serves that one), and the
   Python packages it needs, from the Python Package Index (pypi.org), when setup starts it for the first time;
 - **Claude Code** from claude.ai and **Codex CLI** from chatgpt.com, through their official installers, only
   when you agree to install them. They then update themselves as their makers decide.
@@ -48,7 +51,7 @@ jasp-mcp, the connector the chat apps start, is downloaded from
 [jasp-stats/jasp-mcp](https://github.com/jasp-stats/jasp-mcp) under its own licence (MIT).
 
 The "Full Fat" icon's "FF" letters are outlines from the Inter typeface by The Inter Project Authors, under the
-SIL Open Font License 1.1 (`assets/icon/OFL-Inter.txt`, also installed with the icons).
+SIL Open Font License 1.1 (`src/full_fat/icons/OFL-Inter.txt`, also installed with Full Fat).
 
 ## 4. Your subscriptions and accounts
 
