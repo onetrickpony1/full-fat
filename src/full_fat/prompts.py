@@ -256,8 +256,9 @@ def version_string(v: tuple[int, ...]) -> str:
 def candidate_refs(version: str | None) -> list[str]:
     """Tags to try for a version, then development.
 
-    Microsoft Store packages can add digits to the patch number (Tools/CMake/JASP.cmake,
-    JASP_VERSION_MSIX_PATCH_POSTFIX), so 0.98.100 also tries v0.98.10 and v0.98.1.
+    The version should be JASP's own. A Microsoft Store package number is not (a leading 1 and a postfix
+    digit on the patch, Tools/CMake/JASP.cmake), and `jasp.msix_jasp_version` turns it back. Trailing
+    zeros are still dropped, so 0.98.100 also tries v0.98.10 and v0.98.1.
     """
     refs: list[str] = []
     v = parse_version(version)

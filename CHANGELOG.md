@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Fixes
+- **A Microsoft Store or standalone JASP on Windows is now taken for the version it really is.** JASP's package
+  number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
+  showed as 0.98.10 and could fetch another release's prompts. Full Fat now reads JASPDesktop.exe's own version
+  when it can and otherwise works the real version out from the package number. Not tried on Windows.
 - **Uninstall no longer forgets a chat folder you keep, or one from before.** Answering No to deleting the
   chat folder's files still deleted Full Fat's record of it, so a second uninstall (and launch and doctor) looked
   in `~/Full Fat` instead and did nothing, and a Codex trust entry it had to leave could never be taken out. After

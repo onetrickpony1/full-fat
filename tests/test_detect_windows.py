@@ -145,3 +145,69 @@ def test_program_text_that_cant_be_decoded_is_no_crash():
     """tasklist writes process names in the console's code page; a byte Python can't decode must not crash."""
     r = jasp.run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'M\\x81ller.exe\\n')"])
     assert r is not None and r.returncode == 0 and r.stdout.startswith("M")
+
+
+# ---- MSIX package versions are not JASP's versions (JASP's AppxManifest-*.xml.in, CMake JASP_VERSION_MSIX_*)
+
+def test_msix_jasp_version_per_package():
+    f = jasp.msix_jasp_version
+    store, other = "45842JASP.JASP", "JASP.STANDALONE"
+    assert f(store, "0.98.10.0") == "0.98.0"
+    assert f(store, "0.98.11.0") == "0.98.1"
+    assert f(store, "0.98.185.0") == "0.98.8"
+    assert f(store, "0.99.10.0") == "0.99.0"
+    assert f(store, "0.99.110.0") == "0.99.10"        # from 0.99 nothing is a postfix
+    assert f(other, "0.98.85.0") == "0.98.8"
+    assert f(other, "0.98.0.0") == "0.98.0"
+    assert f("45842JASP.JASPBeta", "0.99.3.0") == "0.99.3"
+    assert f(store, "0.98.8.0") == "0.98.8.0"         # no leading 1: not a Store number, left alone
+    assert f(store, "weird") == "weird"
+
+
+def test_msix_refs_end_to_end():
+    from full_fat import prompts
+    for name, pkg, ref in [("45842JASP.JASP", "0.98.10.0", "v0.98.0"), ("45842JASP.JASP", "0.98.185.0", "v0.98.8"),
+                           ("45842JASP.JASP", "0.99.10.0", "v0.99.0"), ("JASP.STANDALONE", "0.98.85.0", "v0.98.8")]:
+        assert prompts.candidate_refs(jasp.msix_jasp_version(name, pkg))[0] == ref
+
+
+def _fake_pe(version=(0, 98, 8, 0)):
+    """A tiny PE file with one .rsrc section holding a VS_VERSIONINFO (RT_VERSION) resource."""
+    import struct
+    ms, ls = (version[0] << 16) | version[1], (version[2] << 16) | version[3]
+    info = b"\0" * 8 + struct.pack("<IIIIIIIII", 0xFEEF04BD, 0x10000, ms, ls, ms, ls, 0, 0, 0)
+    dirnode = lambda off: struct.pack("<IIHHHH", 0, 0, 0, 0, 0, 1) + struct.pack("<II", *off)
+    rsrc = (dirnode((16, 0x80000000 | 24)) + dirnode((1, 0x80000000 | 48)) + dirnode((0x409, 72))
+            + struct.pack("<IIII", 0x1000 + 88, len(info), 0, 0))
+    rsrc += b"\0" * (88 - len(rsrc)) + info
+    # data directory 2 sits 16 bytes after directory 0
+    opt = bytearray(struct.pack("<H", 0x20B).ljust(112 + 16 + 8, b"\0"))
+    struct.pack_into("<II", opt, 112 + 16, 0x1000, len(rsrc))
+    coff = struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, len(opt), 0)
+    sec = struct.pack("<8sIIIIIIHHI", b".rsrc", len(rsrc), 0x1000, len(rsrc), 0x400, 0, 0, 0, 0, 0)
+    head = b"MZ" + b"\0" * 0x3A + struct.pack("<I", 0x40) + b"PE\0\0" + coff + bytes(opt) + sec
+    return head.ljust(0x400, b"\0") + rsrc
+
+
+def test_pe_file_version(tmp_path):
+    exe = tmp_path / "JASPDesktop.exe"
+    exe.write_bytes(_fake_pe((0, 98, 8, 0)))
+    assert jasp.pe_file_version(exe) == "0.98.8.0"
+    exe.write_bytes(b"not a program")
+    assert jasp.pe_file_version(exe) is None
+    assert jasp.pe_file_version(tmp_path / "missing.exe") is None
+
+
+def test_msix_version_from_exe_and_fallback(tmp_path):
+    full = "45842JASP.JASP_0.98.185.0_x64__mmd5dc4ns5ztr"
+    folder = tmp_path / "pkg"
+    folder.mkdir()
+    (folder / "JASPDesktop.exe").write_bytes(_fake_pe((0, 98, 8, 0)))
+
+    def reg(root):
+        return FakeReg({("HKCU", jasp.APPMODEL): {"keys": [full]},
+                        ("HKCU", jasp.APPMODEL + "\\" + full): {"values": {"PackageRootFolder": str(root)}}})
+    assert jasp.msix_packages(reg(folder))[0][1] == "0.98.8.0"
+    assert jasp.msix_packages(reg(tmp_path / "gone"))[0][1] == "0.98.8"     # no exe: worked out from the package
+    (folder / "JASPDesktop.exe").write_bytes(_fake_pe((1, 2, 3, 0)))         # a resource that doesn't fit is ignored
+    assert jasp.msix_packages(reg(folder))[0][1] == "0.98.8"

@@ -433,18 +433,128 @@ UNINSTALL_WOW = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstal
 
 
 def msix_packages(reg) -> list[tuple[str, str, str]]:
-    """[(package name, version, family name)] of installed JASP MSIX packages for this user.
+    """[(package name, JASP version, family name)] of installed JASP MSIX packages for this user.
 
-    Package full names look like 45842JASP.JASP_0.98.1.0_x64__abcdef1234567; the family name is
-    <name>_<publisher id>.
+    Package full names look like 45842JASP.JASP_0.98.11.0_x64__abcdef1234567; the family name is
+    <name>_<publisher id>. The package version is not JASP's version (`msix_jasp_version`), so it is turned
+    back into JASP's (`msix_version`). Packages are listed in MSIX_NAMES order, the newest first.
     """
-    out = []
+    out: list = []
     for full in _reg_subkeys(reg, reg.HKEY_CURRENT_USER, APPMODEL):
         m = re.match(r"^([^_]+)_([\d.]+)_[^_]*_[^_]*_([^_]+)$", full)
         if m and m.group(1) in MSIX_NAMES:
-            out.append((m.group(1), m.group(2), f"{m.group(1)}_{m.group(3)}"))
+            out.append((m.group(1), m.group(2), f"{m.group(1)}_{m.group(3)}", full))
     out.sort(key=lambda t: (MSIX_NAMES.index(t[0]), [-x for x in parse_version(t[1]) or (0,)]))
+    out = [(n, msix_version(reg, full, n, v), fam) for n, v, fam, full in out]
     return out
+
+
+def msix_jasp_version(name: str, version: str) -> str:
+    """JASP's own version for an MSIX package version.
+
+    JASP's manifests (Tools/windows/msix/AppxManifest-*.xml.in, v0.98.0 to v0.99.0) do not use the plain version.
+    The Store package (45842JASP.JASP) puts a literal 1 before the patch: 0.98.0 is 0.98.10.0. In v0.98.8 the
+    CMake setting JASP_VERSION_MSIX_PATCH_POSTFIX "5" is appended to the patch (Store 0.98.185.0, standalone
+    0.98.85.0). From v0.99.0 the postfix defaults to 0 and is folded in arithmetically, so the patch is not
+    guessed at there. Only the postfix of 0.98 and older is stripped, and only from a patch of two or more digits.
+    A version that does not fit the shape is returned as it is.
+    """
+    v = parse_version(version)
+    if not v or len(v) < 3:
+        return version
+    major, minor, patch = v[:3]
+    p = str(patch)
+    if name == "45842JASP.JASP":
+        if not p.startswith("1") or len(p) < 2:
+            return version
+        p = p[1:]
+    if (major, minor) <= (0, 98) and len(p) > 1:
+        p = p[:-1]
+    return f"{major}.{minor}.{p}"
+
+
+def pe_file_version(path: Path) -> str | None:
+    """The file version in a Windows program's version resource (VS_FIXEDFILEINFO), or None.
+
+    Reads only the headers and the resource section. No dependencies.
+    """
+    import struct
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+            if head[:2] != b"MZ":
+                return None
+            pe = struct.unpack_from("<I", head, 0x3C)[0]
+            f.seek(pe)
+            nt = f.read(24)
+            if nt[:4] != b"PE\0\0":
+                return None
+            nsec, = struct.unpack_from("<H", nt, 6)
+            optsize, = struct.unpack_from("<H", nt, 20)
+            opt = f.read(optsize)
+            magic, = struct.unpack_from("<H", opt, 0)
+            dd = 96 if magic == 0x10B else 112
+            if len(opt) < dd + 8 * 3:
+                return None
+            rva, size = struct.unpack_from("<II", opt, dd + 8 * 2)
+            if not rva:
+                return None
+            secs = [struct.unpack_from("<8sIIII", f.read(40)) for _ in range(nsec)]
+
+            def to_off(r):
+                for _n, vsize, va, rsize, raw in secs:
+                    if va <= r < va + max(vsize, rsize):
+                        return raw + r - va
+                return None
+
+            base = to_off(rva)
+            if base is None:
+                return None
+            f.seek(base)
+            blob = f.read(min(max(size, 0), 16 * 1024 * 1024) or 1024 * 1024)
+
+            def entries(off):
+                nnamed, nid = struct.unpack_from("<HH", blob, off + 12)
+                return [struct.unpack_from("<II", blob, off + 16 + 8 * i) for i in range(nnamed + nid)]
+
+            node = None
+            for ident, target in entries(0):
+                if ident == 16 and target & 0x80000000:      # RT_VERSION
+                    node = target & 0x7FFFFFFF
+            for _ in range(2):                              # name level, then language level
+                if node is None:
+                    return None
+                sub = entries(node)
+                if not sub:
+                    return None
+                target = sub[0][1]
+                node = target & 0x7FFFFFFF
+            data_rva, dsize = struct.unpack_from("<II", blob, node)
+            off = to_off(data_rva)
+            if off is None:
+                return None
+            f.seek(off)
+            data = f.read(min(dsize, 65536))
+            i = data.find(b"\xbd\x04\xef\xfe")
+            if i < 0 or len(data) < i + 16:
+                return None
+            ms, ls = struct.unpack_from("<II", data, i + 8)
+            return f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}.{ls & 0xFFFF}"
+    except (OSError, struct.error, IndexError):
+        return None
+
+
+def msix_version(reg, full: str, name: str, version: str) -> str:
+    """JASP's version for an installed package: JASPDesktop.exe's own version when it can be read and fits the
+    package's major and minor, else the one worked out from the package version (`msix_jasp_version`)."""
+    guess = msix_jasp_version(name, version)
+    folder = _reg_value(reg, reg.HKEY_CURRENT_USER, APPMODEL + "\\" + full, "PackageRootFolder")
+    if isinstance(folder, str) and folder:
+        exe = pe_file_version(Path(folder) / "JASPDesktop.exe")
+        a, b = parse_version(exe), parse_version(guess)
+        if a and b and a[:2] == b[:2] and a[2] < 65535:
+            return exe
+    return guess
 
 
 def msi_installs(reg) -> list[tuple[str, str | None]]:
