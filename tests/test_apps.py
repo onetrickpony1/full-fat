@@ -698,7 +698,26 @@ def test_an_npm_shim_of_a_program_starts_the_program(tmp_path):
     text = NEW_SHIM.replace('"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
                             '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*')
     npm, shim, program = npm_folder(tmp_path, text, ("node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"))
+    # Claude Code's npm package ships a small placeholder at that name until its install step puts the real
+    # program there: the .cmd is kept for that
+    program.write_text("placeholder: the install step did not run")
+    assert apps.npm_shim_target(shim) is None
+    program.write_bytes(b"MZ\x90\x00" + bytes(60))  # a Windows program starts with MZ
     assert apps.npm_shim_target(shim) == [str(program)]
+    program.unlink()
+    assert apps.npm_shim_target(shim) is None
+
+
+@pytest.mark.parametrize("prog,node", [
+    ('%dp0%\\node.exe', True), ("node", True), ('%dp0%\\bash.exe', False), ("sh", False)])
+def test_prog_counts_as_node_only_when_the_shim_sets_it_to_node(tmp_path, prog, node):
+    """cmd-shim runs a script whose first line names another program (sh, bash) through %_prog% too."""
+    text = NEW_SHIM.replace('SET "_prog=%dp0%\\node.exe"', f'SET "_prog={prog}"')
+    if prog in ("sh", "%dp0%\\bash.exe"):
+        text = text.replace('SET "_prog=node"', f'SET "_prog={prog}"')
+    npm, shim, script = npm_folder(tmp_path, text, ("node_modules", "@anthropic-ai", "claude-code", "cli.js"))
+    (npm / "node.exe").write_text("")
+    assert (apps.npm_shim_target(shim) is not None) == node
 
 
 @pytest.mark.parametrize("text", [

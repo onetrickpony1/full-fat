@@ -167,11 +167,13 @@
   and puts the plain `Full Fat.cmd` on the Desktop instead. The same kind of text from other programs (such as
   Windows' process list) no longer stops Full Fat either.
 - **A Claude Code or Codex installed with npm on Windows runs without Command Prompt in between.** npm installs
-  them as `claude.cmd` and `codex.cmd`, which Windows runs through Command Prompt. That brought back the
-  "Terminate batch job (Y/N)?" question after a Ctrl+C, and Full Fat waited for the browser link under Command
-  Prompt's process, so a Claude chat never opened in the browser. Full Fat now reads npm's script and starts
-  Node with the app directly; a script it doesn't recognise is used as before, and then Full Fat finds the
-  browser chat by its folder and start time. Not tried on a real Windows PC yet.
+  them as `claude.cmd` and `codex.cmd`, which Windows runs through Command Prompt, so Full Fat waited for the
+  browser link under Command Prompt's process and a Claude chat never opened in the browser. Shims made by npm 6
+  and older also asked "Terminate batch job (Y/N)?" after a Ctrl+C (newer ones avoid it). Full Fat now reads
+  npm's script and starts what it runs directly: today's npm Claude Code is its own program (`claude.exe`), and
+  Codex runs with Node. A script it doesn't recognise, or a Claude Code whose install step did not finish, is
+  used as before, and then Full Fat finds the browser chat by its folder and start time. Not tried on a real
+  Windows PC yet.
 - **Running the Windows install line while a chat is open says to close it first.** Windows can't replace a
   program that is running, so the installer stopped with only uv's "Access is denied" error. It now checks for
   an open Full Fat before installing and asks you to close that window, and the failure message says the same.

@@ -535,14 +535,18 @@ WINDOWS = os.name == "nt"
 # and one that runs a program directly: "%dp0%\node_modules\...\x.exe"   %*
 # Anything else in between (options for Node from the script's first line) doesn't match, and the shim is kept.
 NPM_SHIM_NODE = re.compile(r'(?:"%_prog%"|"%~dp0\\node\.exe"|\bnode)\s+"(?:%dp0%|%~dp0)\\(?P<target>[^"%*]+)"\s+%\*$')
+# cmd-shim sets the program it runs with SET "_prog=...": Node next to the shim, or node on PATH
+NPM_SHIM_PROG = re.compile(r'^\s*SET\s+"_prog=(?P<prog>[^"]*)"\s*$', re.IGNORECASE)
+NODE_PROGS = {"%dp0%\\node.exe", "node"}
 NPM_SHIM_EXE = re.compile(r'(?:^|&\s*)"(?:%dp0%|%~dp0)\\(?P<target>[^"%*]+\.exe)"\s+%\*$', re.IGNORECASE)
 
 
 def npm_shim_target(shim: str | Path) -> list[str] | None:
     """What an npm .cmd shim (npm's claude.cmd or codex.cmd on Windows) runs: Node and the script, or the
-    program, so Full Fat can start that itself. A .cmd runs through cmd.exe, which asks "Terminate batch job
-    (Y/N)?" after a Ctrl+C and is the process Full Fat would wait for. None when the file is not a shim of a
-    form Full Fat knows, or what it runs isn't there: then the .cmd is used as it is."""
+    program, so Full Fat can start that itself. A .cmd runs through cmd.exe, which is then the process Full Fat
+    waits for (and in shims from npm 6 and older asks "Terminate batch job (Y/N)?" after a Ctrl+C). None when
+    the file is not a shim of a form Full Fat knows, %_prog% is not Node, or what it runs isn't there or isn't
+    a real program yet: then the .cmd is used as it is."""
     shim = Path(shim)
     if shim.suffix.lower() != ".cmd":
         return None
@@ -550,9 +554,12 @@ def npm_shim_target(shim: str | Path) -> list[str] | None:
         lines = shim.read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
         return None
+    progs = {m["prog"].lower() for m in map(NPM_SHIM_PROG.search, lines) if m}
     for line in reversed(lines):
         line = line.strip()
         m = NPM_SHIM_NODE.search(line)
+        if m and '"%_prog%"' in line and not (progs and progs <= NODE_PROGS):
+            return None  # %_prog% is some other program (a script with another interpreter)
         if m:
             script = shim.parent.joinpath(*m["target"].split("\\"))
             node = shim.parent / "node.exe"
@@ -563,7 +570,11 @@ def npm_shim_target(shim: str | Path) -> list[str] | None:
         m = NPM_SHIM_EXE.search(line)
         if m:
             program = shim.parent.joinpath(*m["target"].split("\\"))
-            return [str(program)] if program.is_file() else None
+            try:  # a real program starts with "MZ"; Claude Code's npm package has a small placeholder there
+                with open(program, "rb") as f:  # until its install step has run
+                    return [str(program)] if f.read(2) == b"MZ" else None
+            except OSError:
+                return None
     return None
 
 
