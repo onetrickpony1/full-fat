@@ -91,6 +91,35 @@ def test_setup_keeps_the_users_own_setting(env, capsys):
     assert conf.read_text() == "[General]\nrpcServerEnabled=true\n"
 
 
+@pytest.mark.parametrize("where", ["chat folder", "JASP-AI"])
+def test_setup_switches_off_what_the_old_setup_script_left_on(env, monkeypatch, capsys, where):
+    """The old setup.sh switched the setting on for good and kept no record: that is not the user's own (#22)."""
+    tmp_path, conf = env
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    conf.write_text(REAL + "rpcServerEnabled=true\n")
+    old = tmp_path / ("ws" if where == "chat folder" else "JASP-AI")
+    old.mkdir()
+    (old / "AGENTS.md").write_text("# JASP workspace\n\nWhat setup.sh wrote.\n")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    out = capsys.readouterr().out
+    assert "stays on" not in out and "old setup script" in out
+    assert conf.read_text() == REAL and state.load()["jasp_changes"][0]["previous"] is None
+    assert connect(World(conf), monkeypatch, conf)
+    assert conf.read_text() == REAL
+
+
+def test_setup_keeps_the_users_own_setting_next_to_a_full_fat_folder(env, capsys):
+    """A folder with Full Fat's manifest is not the old script's: the setting stays the user's own."""
+    tmp_path, conf = env
+    conf.write_text(REAL + "rpcServerEnabled=true\n")
+    (tmp_path / "ws").mkdir()
+    (tmp_path / "ws" / "AGENTS.md").write_text("# JASP workspace\n")
+    (tmp_path / "ws" / ".full-fat.json").write_text("{}")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    assert "stays on" in capsys.readouterr().out and "rpcServerEnabled=true" in conf.read_text()
+
+
 def test_setup_says_plainly_when_the_folder_is_a_file(env, capsys):
     tmp_path, conf = env
     notes = tmp_path / "notes.txt"

@@ -816,6 +816,14 @@ def read_manifest(folder: Path) -> dict:
         return {}
 
 
+OLD_SCRIPT_DIR = "JASP-AI"  # the old setup.sh's default chat folder, in the home folder
+
+
+def made_by_old_script(folder: Path) -> bool:
+    """The folder was made by the old setup.sh: a file it wrote (MARKERS) and no manifest."""
+    return not os.path.lexists(Path(folder) / MANIFEST) and made_by_setup_sh(folder)
+
+
 def made_by_setup_sh(folder: Path) -> bool:
     """A file in the folder starts as the old setup.sh wrote it (MARKERS)."""
     for rel, mark in MARKERS.items():

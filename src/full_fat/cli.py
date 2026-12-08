@@ -94,14 +94,21 @@ def quit_hint() -> str:
     return "press Cmd+Q in JASP" if sys.platform == "darwin" else "close its window"
 
 
-def prepare_link(j: jasp.Jasp, ui: UI) -> bool:
-    """Setup's part: back up JASP's settings, note the original value, and leave the setting off."""
+def prepare_link(j: jasp.Jasp, ui: UI, folder: Path | None = None) -> bool:
+    """Setup's part: back up JASP's settings, note the original value, and leave the setting off. The chat folder
+    (default: ~/Full Fat) and the old setup.sh's ~/JASP-AI are checked for that script, which switched the setting
+    on for good and kept no record."""
+    folders = [folder or state.default_workspace(), Path.home() / workspace.OLD_SCRIPT_DIR]
     store = j.write_store()
     if store is None:
         ui.problem("Full Fat could not find JASP's settings.")
         ui.say("  Run Full Fat again after opening and closing JASP once.")
         return False
     try:
+        old_script = link.record(store) is None and store.enabled() and \
+            any(workspace.made_by_old_script(f) for f in folders)
+        if old_script:  # not the user's own: setup.sh left it on
+            link.remember(store, previous=None)
         rec = link.refresh(store, link.remember(store))
         if link.users_own(rec):
             ui.ok("JASP's connection for chats was already switched on in JASP before Full Fat, so it stays on.")
@@ -111,7 +118,10 @@ def prepare_link(j: jasp.Jasp, ui: UI) -> bool:
     except OSError as e:
         ui.problem(f"Full Fat could not read or change JASP's settings ({e}).")
         return False
-    if was_on:
+    if old_script:
+        ui.ok("Switched JASP's connection for chats off. Full Fat's old setup script had switched it on for "
+              "good. From now on Full Fat switches it on only while it opens JASP for a chat.")
+    elif was_on:
         ui.ok("Switched JASP's connection for chats off again. From now on Full Fat switches it on only while "
               "it opens JASP for a chat.")
     else:
@@ -410,7 +420,7 @@ def cmd_setup(a, ui: UI) -> int:
     j = find_jasp(a, ui, st)
     if j is None or not check_version(j, ui):
         return 1
-    if not prepare_link(j, ui):
+    if not prepare_link(j, ui, folder):
         return 1
 
     ui.heading("Chat app")

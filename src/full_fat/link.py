@@ -29,13 +29,17 @@ def record(store: jasp.Store) -> dict | None:
     return None
 
 
-def remember(store: jasp.Store) -> dict:
-    """Back up JASP's settings and note the original value, the first time Full Fat sees this store."""
+_FOUND = object()
+
+
+def remember(store: jasp.Store, previous=_FOUND) -> dict:
+    """Back up JASP's settings and note the original value, the first time Full Fat sees this store. previous:
+    the value to note instead of the one found (None: the setting was not there)."""
     rec = record(store)
     if rec is not None:
         return rec
     store.backup(state.backup_dir())
-    rec = {"store": store.to_json(), "previous": store.get(jasp.KEY_ENABLED)}
+    rec = {"store": store.to_json(), "previous": store.get(jasp.KEY_ENABLED) if previous is _FOUND else previous}
     changes = [c for c in state.load().get("jasp_changes", []) if isinstance(c, dict)]
     state.save({"jasp_changes": changes + [rec]})
     return rec

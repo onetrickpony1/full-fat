@@ -60,6 +60,10 @@
   number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
   showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
   package number. A real 0.99.10 also no longer fetches 0.99.1's prompts. Not tried on Windows.
+- **Upgrading from the old setup script no longer keeps JASP's connection on.** The old `setup.sh` switched
+  the setting on for good and kept no record, so setup took it for yours, said "it stays on", and every launch
+  left it on. When there is no record, the setting is on and the chat folder (or the script's own
+  `~/JASP-AI`) was made by that script, setup now switches it off and says why.
 - **Switching JASP's connection off in JASP is no longer undone by the next launch.** When the setting was on
   before Full Fat, Full Fat kept it on as yours. If you later switched it off in JASP, the next launch switched it
   on and then left it on for good, and `doctor` said it was yours. A launch or setup now notices that you
