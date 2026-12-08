@@ -8,6 +8,9 @@
   `QT_TRANSLATE_NOOP("context", "text")` (the context) instead of the text, and crashed on a lone surrogate
   escape such as `\uD800`. It now joins spliced lines, reads the text, combines surrogate pairs into one
   character and replaces a lone one with a replacement character. JASP's current prompts read the same as before.
+- **Full Fat no longer waits for a JASP that has already quit.** On Linux, a JASP that had exited but was not yet
+  cleaned up by the program that started it still counted as open, so Full Fat asked you to close a JASP you
+  could not see. Such a leftover is now ignored.
 - **The Linux test with a stand-in JASP no longer fails on Ubuntu.** The stand-in was a copy of `sleep`, which
   some systems build as one program that quits at once when it has another name. It is now a copy of Python, and
   the test says so clearly if the stand-in has died.

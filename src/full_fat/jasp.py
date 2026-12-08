@@ -522,6 +522,19 @@ def _session_jasp(pid_dir: Path) -> bool:
     return any(v.startswith(SESSION_MARK) for v in env.split(b"\0"))
 
 
+def _dead(pid_dir: Path) -> bool:
+    """Has this process exited but not been collected yet (a zombie, state Z, or X)? It is not open any more.
+
+    The state is the first field after the last ")" of /proc/<pid>/stat, because the name inside can hold ")".
+    A stat that cannot be read or understood counts as alive, so a live JASP is never missed.
+    """
+    try:
+        rest = (pid_dir / "stat").read_text().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return False
+    return bool(rest) and rest[0] in ("Z", "X")
+
+
 def running() -> bool:
     """Is JASP open? A JASP of a hidden test session (APPCHECK_SESSION, Linux only) does not count."""
     s = system()
@@ -535,7 +548,7 @@ def running() -> bool:
         for d in PROC.iterdir():
             if d.name.isdigit():
                 try:
-                    if (d / "comm").read_text().strip() in ("JASP", "jasp") and not _session_jasp(d):
+                    if (d / "comm").read_text().strip() in ("JASP", "jasp") and not _dead(d) and not _session_jasp(d):
                         return True
                 except OSError:
                     continue

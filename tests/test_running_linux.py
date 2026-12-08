@@ -13,10 +13,12 @@ from full_fat import jasp
 linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
 
 
-def fake_proc(tmp_path, comm, environ):
+def fake_proc(tmp_path, comm, environ, state=None):
     d = tmp_path / "proc" / "4242"
     d.mkdir(parents=True)
     (d / "comm").write_text(comm + "\n")
+    if state is not None:
+        (d / "stat").write_text(f"4242 ({comm}) {state} 1 4242 4242 0 -1 4194304 100 0 0 0\n")
     if environ is not None:
         (d / "environ").write_bytes(environ)
     return d
@@ -49,6 +51,28 @@ def test_unreadable_environ_counts(tmp_path, monkeypatch, on_linux):
     fake_proc(tmp_path, "JASP", None)  # no environ file: reading it fails
     monkeypatch.setattr(jasp, "PROC", tmp_path / "proc")
     assert jasp.running()
+
+
+@pytest.mark.parametrize("state", ["Z", "X"])
+def test_dead_jasp_does_not_count(tmp_path, monkeypatch, on_linux, state):
+    fake_proc(tmp_path, "JASP", None, state)  # zombie: environ cannot be read
+    monkeypatch.setattr(jasp, "PROC", tmp_path / "proc")
+    assert not jasp.running()
+
+
+@pytest.mark.parametrize("state", ["S", "R", "D"])
+def test_live_jasp_with_unreadable_environ_counts(tmp_path, monkeypatch, on_linux, state):
+    fake_proc(tmp_path, "JASP", None, state)
+    monkeypatch.setattr(jasp, "PROC", tmp_path / "proc")
+    assert jasp.running()
+
+
+def test_name_with_brackets_in_stat(tmp_path, monkeypatch, on_linux):
+    """The state is found after the last ")" of the name, which may hold spaces and brackets."""
+    d = fake_proc(tmp_path, "JASP", None)
+    (d / "stat").write_text("4242 (JA) SP Z) Z 1 4242\n")
+    monkeypatch.setattr(jasp, "PROC", tmp_path / "proc")
+    assert not jasp.running()
 
 
 def test_other_program_with_the_variable(tmp_path, monkeypatch, on_linux):
@@ -126,3 +150,22 @@ def test_stand_in_processes(tmp_path):
     finally:
         tagged.kill()
         tagged.wait()
+
+
+@linux
+def test_zombie_stand_in_does_not_count(tmp_path):
+    """A real zombie named JASP (exited, not yet reaped) is not an open JASP."""
+    if jasp.running():
+        pytest.skip("a JASP is open on this computer")
+    p = subprocess.Popen([str(make_stand_in(tmp_path, shutil.which("true")))])
+    try:
+        for _ in range(100):
+            state = Path(f"/proc/{p.pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            if state == "Z":
+                break
+            time.sleep(0.02)
+        assert state == "Z"
+        assert Path(f"/proc/{p.pid}/comm").read_text().strip() == "JASP"
+        assert not jasp.running()
+    finally:
+        p.wait()
