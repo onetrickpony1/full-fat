@@ -819,3 +819,23 @@ def test_app_opened_ends_quietly_on_ctrl_c_or_closed_input():
         out = []
         assert cli.app_opened(UI(inp=inp, out=out.append)) == 0
         assert not any("Stopped" in line for line in out)
+
+
+def test_saved_version_is_only_what_the_user_typed(tmp_path, monkeypatch):
+    found = jasp.Jasp(found=True, version="0.99.0")
+    monkeypatch.setattr(jasp, "_detect_os", lambda home: found)
+    # JASP was 0.98.8 at setup and was updated: the new version is reported, not the old one
+    assert cli.detect_saved(None, None, {"jasp_version": "0.98.8"}).version == "0.99.0"
+    # a version typed at setup keeps winning (a Flatpak that reports an older one)
+    assert cli.detect_saved(None, None, {"jasp_version_set": "0.99.1"}).version == "0.99.1"
+    assert cli.detect_saved(None, "0.99.2", {"jasp_version_set": "0.99.1"}).version == "0.99.2"
+    # an older state is used only when nothing is found now
+    found.version = None
+    assert cli.detect_saved(None, None, {"jasp_version": "0.98.8"}).version == "0.98.8"
+
+
+def test_setup_saves_only_a_typed_version(env):
+    tmp_path, conf = env
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    st = state.load()
+    assert st["jasp_version_set"] == "0.98.1" and "jasp_version" not in st

@@ -21,6 +21,15 @@ GITHUB = "https://github.com/onetrickpony1/full-fat"
 
 # ---------------------------------------------------------------------------- shared steps
 
+def detect_saved(settings_file: str | None, typed: str | None, st: dict) -> jasp.Jasp:
+    """Detect JASP afresh. Only a version the user typed (now, or at setup) wins over what is found.
+    Older states saved the version found at setup under "jasp_version": used only when nothing is found now."""
+    j = jasp.detect(settings_file, typed or st.get("jasp_version_set"))
+    if j.version is None and st.get("jasp_version"):
+        j.version = st["jasp_version"]
+    return j
+
+
 def find_jasp(a, ui: UI) -> jasp.Jasp | None:
     while True:
         j = jasp.detect(a.settings_file, a.jasp_version)
@@ -337,7 +346,7 @@ def cmd_setup(a, ui: UI) -> int:
         old_launchers = [x for x in old_launchers if not remove_launcher(x, ui)]
     state.save({"dir": str(folder), "apps": keys, "persona": persona, "careful": careful,
                 "launchers": launchers + old_launchers, "settings_file": a.settings_file,
-                "jasp_version": j.version, "chatgpt_in": place or "terminal", "claude_in": claude_in})
+                "jasp_version_set": a.jasp_version or None, "chatgpt_in": place or "terminal", "claude_in": claude_in})
 
     if not exes:
         ui.heading("Not finished")
@@ -526,7 +535,7 @@ def cmd_launch(a, ui: UI) -> int:
         exe = terminal_app(app, a, ui)
         if not exe:
             return 1
-    j = jasp.detect(st.get("settings_file"), st.get("jasp_version"))
+    j = detect_saved(st.get("settings_file"), None, st)
     m = workspace.read_manifest(folder)
     host = m.get("host") or j.host_port()[0]
     port = int(m.get("port") or j.host_port()[1])
@@ -672,7 +681,7 @@ def cmd_doctor(a, ui: UI) -> int:
         ui.problem(msg)
         ui.say(f"  Fix: {fix}")
 
-    j = jasp.detect(a.settings_file or st.get("settings_file"), a.jasp_version or st.get("jasp_version"))
+    j = detect_saved(a.settings_file or st.get("settings_file"), a.jasp_version, st)
     if not j.found:
         bad("JASP was not found.", f"download and install JASP from {jasp.DOWNLOAD_URL}")
     else:

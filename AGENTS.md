@@ -176,7 +176,7 @@ What CI proves, and only this:
   JASP answers; after JASP quits it is still off; JASP started again without Full Fat never answers. jasp-mcp talks
   to JASP, the double-clicked icon starts the stand-in chat, `doctor` must exit 0. No real Claude or Codex.
 - Flatpak JASP can report an older version than it is (its appdata file lags), so the version is never treated as
-  certain; `--jasp-version` overrides it.
+  certain; `--jasp-version` overrides it (saved as `jasp_version_set`; the version found is never saved).
 
 ## Generated files (the user's chat folder, default "~/Full Fat")
 

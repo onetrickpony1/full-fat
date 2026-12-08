@@ -13,6 +13,9 @@
 - **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
   the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
   often only described the plot. The instructions now give the session folder.
+- **`doctor` and `launch` report the JASP you have now, not the one found at setup.** After a JASP update they
+  kept saying the old version until setup was run again. Full Fat now saves only a version you typed with
+  `--jasp-version` and finds the installed version afresh each time. States from older versions still work.
 - **Setup no longer shows a traceback when the download of JASP's instructions goes wrong.** A connection that
   dropped mid-file, a proxy that did not answer properly and a Wi-Fi login page in another encoding each ended
   setup with a wall of error text. Each now gives the usual plain "Could not download JASP's instructions" message.
