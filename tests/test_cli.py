@@ -893,7 +893,7 @@ def test_uninstall_reads_an_older_single_trust_entry(env):
     cfg.parent.mkdir(parents=True)
     cfg.write_text('model = "x"\n')
     assert apps.trust_codex_folder(tmp_path / "ws") == "added"
-    state.save({"codex_trust_added": str(tmp_path / "ws")})  # how Full Fat 0.1.0 recorded it
+    state.save({"dir": str(tmp_path / "ws"), "codex_trust_added": str(tmp_path / "ws")})  # 0.1.0: one string
     assert cli.main(["uninstall", "--yes"]) == 0
     assert cfg.read_text() == 'model = "x"\n'
 
