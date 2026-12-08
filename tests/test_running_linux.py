@@ -13,12 +13,14 @@ from full_fat import jasp
 linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
 
 
-def fake_proc(tmp_path, comm, environ, state=None):
+def fake_proc(tmp_path, comm, environ, state=None, threads=1):
     d = tmp_path / "proc" / "4242"
     d.mkdir(parents=True)
     (d / "comm").write_text(comm + "\n")
     if state is not None:
         (d / "stat").write_text(f"4242 ({comm}) {state} 1 4242 4242 0 -1 4194304 100 0 0 0\n")
+    if state is not None and threads is not None:
+        (d / "status").write_text(f"Name:\t{comm}\nState:\t{state}\nThreads:\t{threads}\n")
     if environ is not None:
         (d / "environ").write_bytes(environ)
     return d
@@ -67,10 +69,23 @@ def test_live_jasp_with_unreadable_environ_counts(tmp_path, monkeypatch, on_linu
     assert jasp.running()
 
 
+def test_zombie_main_thread_with_other_threads_counts(tmp_path, monkeypatch, on_linux):
+    fake_proc(tmp_path, "JASP", None, "Z", threads=2)
+    monkeypatch.setattr(jasp, "PROC", tmp_path / "proc")
+    assert jasp.running()
+
+
+def test_zombie_with_unreadable_status_counts(tmp_path, monkeypatch, on_linux):
+    fake_proc(tmp_path, "JASP", None, "Z", threads=None)
+    monkeypatch.setattr(jasp, "PROC", tmp_path / "proc")
+    assert jasp.running()
+
+
 def test_name_with_brackets_in_stat(tmp_path, monkeypatch, on_linux):
     """The state is found after the last ")" of the name, which may hold spaces and brackets."""
     d = fake_proc(tmp_path, "JASP", None)
     (d / "stat").write_text("4242 (JA) SP Z) Z 1 4242\n")
+    (d / "status").write_text("Threads:\t1\n")
     monkeypatch.setattr(jasp, "PROC", tmp_path / "proc")
     assert not jasp.running()
 
@@ -157,6 +172,8 @@ def test_zombie_stand_in_does_not_count(tmp_path):
     """A real zombie named JASP (exited, not yet reaped) is not an open JASP."""
     if jasp.running():
         pytest.skip("a JASP is open on this computer")
+    if not shutil.which("true"):
+        pytest.skip("no true program")
     p = subprocess.Popen([str(make_stand_in(tmp_path, shutil.which("true")))])
     try:
         for _ in range(100):

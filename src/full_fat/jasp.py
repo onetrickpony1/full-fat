@@ -526,13 +526,20 @@ def _dead(pid_dir: Path) -> bool:
     """Has this process exited but not been collected yet (a zombie, state Z, or X)? It is not open any more.
 
     The state is the first field after the last ")" of /proc/<pid>/stat, because the name inside can hold ")".
-    A stat that cannot be read or understood counts as alive, so a live JASP is never missed.
+    A process whose main thread has ended shows Z too while its other threads still run, so Z or X only counts
+    as dead when /proc/<pid>/status says it has one thread at most. Anything unreadable counts as alive, so a
+    live JASP is never missed.
     """
     try:
         rest = (pid_dir / "stat").read_text().rsplit(")", 1)[1].split()
-    except (OSError, IndexError):
-        return False
-    return bool(rest) and rest[0] in ("Z", "X")
+        if not rest or rest[0] not in ("Z", "X"):
+            return False
+        for line in (pid_dir / "status").read_text().splitlines():
+            if line.startswith("Threads:"):
+                return int(line.split()[1]) <= 1
+    except (OSError, IndexError, ValueError):
+        pass
+    return False
 
 
 def running() -> bool:
