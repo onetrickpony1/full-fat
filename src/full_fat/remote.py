@@ -10,7 +10,9 @@ How the browser opens: Full Fat starts Claude Code in the same Terminal window a
 works as usual: Claude Code reads and writes it directly, and Full Fat leaves Ctrl+C to it). Meanwhile a helper
 thread of Full Fat waits until Claude Code records the browser session for its process and then opens it.
 Claude Code 2.1.330 writes `<config dir>/sessions/<pid>.json` with `bridgeSessionId` ("session_...") once
-Remote Control is connected; https://claude.ai/code/<that ID> is the link Claude Code itself prints. That file
+Remote Control is connected; https://claude.ai/code/<that ID> is the link Claude Code itself prints. When
+Claude Code is npm's `claude.cmd` (Windows), the process Full Fat starts is cmd.exe, not Claude Code, so the
+helper looks instead for the one record made after the start with the chat folder as its `cwd`. That file
 is Claude Code's own and may change, so when it never shows up the helper opens nothing, and the Terminal text
 tells the user where to find the chat. Reading Claude Code's printed link instead would need Full Fat to sit
 between Claude Code and the Terminal, which breaks the Terminal chat on some systems.
@@ -88,6 +90,42 @@ def session_url(pid: int, since: float, config: Path | None = None) -> str | Non
     return None
 
 
+SAME_START = 5  # seconds of leeway between Full Fat's clock reading and Claude Code's startedAt
+
+
+def _same_folder(a: str, b: Path) -> bool:
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(str(b)))
+
+
+def folder_session_url(folder: Path, since: float, config: Path | None = None) -> str | None:
+    """The browser link of the one Claude Code session started in folder after since. For a Claude Code that
+    runs through a batch file (npm's claude.cmd on Windows): there the process Full Fat started is cmd.exe, and
+    Claude Code's record is under its own process ID. With two such sessions (two chats in the same folder
+    started at once) it can't tell which is this one, so it opens neither."""
+    found = []
+    for f in ((config or claude_config_dir()) / "sessions").glob("*.json"):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("cwd"), str):
+            continue
+        started = data.get("startedAt")
+        if not isinstance(started, (int, float)) or started < (since - SAME_START) * 1000:
+            continue
+        if _same_folder(data["cwd"], folder):
+            found.append(data.get("bridgeSessionId"))
+    if len(found) == 1 and isinstance(found[0], str) and SESSION_ID.fullmatch(found[0]):
+        return f"{CODE_URL}/{found[0]}"
+    return None
+
+
+def through_batch_file(args) -> bool:
+    """Does this command run through cmd.exe (a .cmd or .bat program, such as npm's claude.cmd)?"""
+    program = args[0] if isinstance(args, (list, tuple)) and args else args
+    return isinstance(program, (str, os.PathLike)) and str(program).lower().endswith((".cmd", ".bat"))
+
+
 def alive(pid: int) -> bool:
     if os.name == "nt":
         return True  # os.kill would end the process on Windows; the helper passes still_running there
@@ -102,12 +140,12 @@ def alive(pid: int) -> bool:
 
 def watch(pid: int, folder: Path, plot_dirs: list[Path], since: float, still_running=None,
           open_link=None, interval: float = 1.0, wait: float = WAIT_FOR_SESSION,
-          clock=time.monotonic, sleep=time.sleep, state: dict | None = None) -> str | None:
+          clock=time.monotonic, sleep=time.sleep, state: dict | None = None, by_folder: bool = False) -> str | None:
     """Open the chat in the browser once Claude Code has it, and copy JASP's plots into the folder, until the
     chat ends. Returns the link it opened, if any. state, when given, is kept up to date while the chat runs:
     "opening" is the link being handed to the system, "answered" is set once the system took or refused it,
     "opened" is the link once the system took it, and "problem" a plain message when the plot copies can't
-    be listed."""
+    be listed. by_folder: pid is cmd.exe's, so find Claude Code's record by folder and start time instead."""
     state = {} if state is None else state
     still_running = still_running or (lambda: alive(pid))
     open_link = open_link or apps.open_link
@@ -115,7 +153,7 @@ def watch(pid: int, folder: Path, plot_dirs: list[Path], since: float, still_run
 
     def tick() -> None:
         if "opening" not in state and clock() < end_wait:
-            url = session_url(pid, since)
+            url = session_url(pid, since) or (folder_session_url(folder, since) if by_folder else None)
             if url:
                 state["opening"] = url  # tried once: a link the system refused is not tried again
                 try:
@@ -164,6 +202,7 @@ class Helper(threading.Thread):
         super().__init__(daemon=True)
         self.proc, self.folder, self.plot_dirs = proc, folder, plot_dirs
         self.since = time.time()
+        self.by_folder = through_batch_file(getattr(proc, "args", None))
         self.stop = threading.Event()
         self.state: dict = {}  # filled by watch while the chat runs
 
@@ -179,7 +218,8 @@ class Helper(threading.Thread):
     def run(self) -> None:
         try:
             watch(self.proc.pid, self.folder, self.plot_dirs, self.since,
-                  still_running=lambda: self.proc.poll() is None and not self.stop.is_set(), state=self.state)
+                  still_running=lambda: self.proc.poll() is None and not self.stop.is_set(), state=self.state,
+                  by_folder=self.by_folder)
         except Exception:  # noqa: BLE001  # the helper must never fail into the chat
             pass
 

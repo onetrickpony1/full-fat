@@ -166,6 +166,9 @@
   with a traceback before recording the files it had made. Full Fat now only looks at whether the step worked,
   and puts the plain `Full Fat.cmd` on the Desktop instead. The same kind of text from other programs (such as
   Windows' process list) no longer stops Full Fat either.
+- **A Claude Code installed with npm on Windows opens in the browser again.** Windows starts npm's Claude Code
+  through Command Prompt, so Full Fat waited for the browser link under the wrong program and never opened the
+  chat in the browser. It now finds the chat by its folder and start time.
 - **Setup no longer writes over your own "Full Fat" icon.** A file you made at the name Full Fat uses for its
   icon (on the Desktop or in the applications menu) was replaced, and uninstall later deleted it. If that name
   was a link, the file it pointed to was overwritten. Full Fat now replaces only an icon it made and recorded,

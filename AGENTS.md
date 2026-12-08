@@ -316,7 +316,10 @@ false.
 - Opening the browser: Full Fat starts Claude Code as a child in the same Terminal and waits for it
   (`cli.run_chat`); only the Terminal-only chat on Linux and macOS is still exec'd. A helper thread
   (`remote.Helper`) polls `<CLAUDE_CONFIG_DIR or ~/.claude>/sessions/<child pid>.json` for `bridgeSessionId` and
-  opens `https://claude.ai/code/<id>` with the system's opener, until Claude Code ends. That file is Claude
+  opens `https://claude.ai/code/<id>` with the system's opener, until Claude Code ends. When the program is a
+  `.cmd`/`.bat` (npm's `claude.cmd` on Windows) the child is cmd.exe, so the helper takes the one session
+  record whose `cwd` is the chat folder and whose `startedAt` is after the start (`remote.folder_session_url`;
+  two such records open nothing). That file is Claude
   Code's internal record: if it changes, nothing opens and the Terminal text says where to look. Reading
   Claude's printed link instead would need a pty proxy between Claude Code and the Terminal.
 - The helper shares its progress in `Helper.state`: "opened" is set as soon as the system takes the link

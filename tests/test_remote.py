@@ -408,3 +408,40 @@ def test_finish_does_not_count_a_refused_link_while_the_helper_is_slow_to_stop(t
     finally:
         release.set()
         h.join(10)
+
+
+def test_a_claude_started_through_a_batch_file_is_found_by_folder(tmp_path):
+    """npm's claude.cmd on Windows: the process Full Fat starts is cmd.exe, and Claude Code (node) records the
+    session under its own process ID."""
+    folder = tmp_path / "Full Fat"
+    sid = "session_01GJRQ6enC4B5E8duDNG3uJ2"
+    since = time.time()
+    write_session(tmp_path, 500, cwd=str(tmp_path / "other"), bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ9")
+    write_session(tmp_path, 501, cwd=str(folder), bridgeSessionId=sid, startedAt=1000)  # an earlier chat
+    assert remote.folder_session_url(folder, since, tmp_path) is None
+    write_session(tmp_path, 502, cwd=str(folder) + os.sep)
+    assert remote.folder_session_url(folder, since, tmp_path) is None  # not connected yet
+    write_session(tmp_path, 502, cwd=str(folder) + os.sep, bridgeSessionId=sid)
+    assert remote.folder_session_url(folder, since, tmp_path) == f"https://claude.ai/code/{sid}"
+    write_session(tmp_path, 503, cwd=str(folder))  # a second chat in the folder: which one is ours?
+    assert remote.folder_session_url(folder, since, tmp_path) is None
+
+
+def test_watch_finds_a_batch_file_claude_by_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
+    folder = tmp_path / "ws"
+    folder.mkdir()
+    write_session(tmp_path / "cfg", 77, cwd=str(folder), bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ2")
+    for by_folder, want in ((False, []), (True, ["https://claude.ai/code/session_01GJRQ6enC4B5E8duDNG3uJ2"])):
+        ticks = iter(range(5))
+        opened = []
+        remote.watch(76, folder, [], time.time(), still_running=lambda: next(ticks) < 3, open_link=opens(opened),
+                     sleep=lambda s: None, by_folder=by_folder)
+        assert opened == want
+
+
+def test_only_a_batch_file_claude_is_matched_by_folder():
+    assert remote.through_batch_file([r"C:\Users\me\AppData\Roaming\npm\claude.CMD", "--x"])
+    assert remote.through_batch_file(["claude.bat"])
+    assert not remote.through_batch_file([r"C:\Users\me\.local\bin\claude.exe"])
+    assert not remote.through_batch_file(["/usr/bin/claude"]) and not remote.through_batch_file(None)
