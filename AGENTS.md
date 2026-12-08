@@ -68,8 +68,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   everywhere). An existing folder with other files and no manifest
   (`workspace.has_other_files`; `.DS_Store`, `desktop.ini` and `Thumbs.db` don't count, and in a setup.sh
   folder neither do the files setup.sh wrote) is used only after a yes, never with `--yes`. The chat folder's
-  path is `cli.chat_path`: resolved (links followed, as Codex's working folder is) on Linux and macOS; on Windows only `abspath` + `normpath`, because `resolve()` turns a
-  mapped drive into a UNC path and a subst drive into its real folder (what Codex uses there is not checked).
+  path is `cli.chat_path`: resolved (links followed, as Codex's working folder is) on Linux and macOS; on
+  Windows only `abspath` + `normpath`, because `resolve()` turns a mapped drive into a UNC path and a subst
+  drive into its real folder (what Codex uses there is not checked).
   Questions that delete or install take closed input as No (`ui.yes_no(on_eof=False)`).
 - **Nothing is installed without a yes.** `--yes` and the installer's no-terminal fallback never install Claude
   Code or Codex; `--install-apps` is the explicit switch. Setup exits 1 (not "Done") when no chat app is ready.
