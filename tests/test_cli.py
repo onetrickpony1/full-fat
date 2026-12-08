@@ -508,13 +508,14 @@ def test_uninstall_with_closed_input_does_nothing(env):
     assert (tmp_path / "ws" / "AGENTS.md").exists() and state.state_file().exists()
 
 
-def test_setup_twice_then_uninstall_leaves_nothing(env, fake_github):
+def test_setup_twice_then_uninstall_leaves_nothing(env, fake_github, capsys):
     # the second run drops a persona and the annotation prompt: their old files must not be left behind
     tmp_path, conf = env
     assert cli.main(setup_args(tmp_path, conf)) == 0
+    (tmp_path / "ws" / "jasp/personas/socrates.md").write_text("my Socrates\n")
     for key, text in list(fake_github.items()):
         if key[1] == prompts.PERSONAS:
-            fake_github[key] = json.dumps([x for x in json.loads(text) if x["id"] != "e1"])
+            fake_github[key] = json.dumps([x for x in json.loads(text) if x["id"] not in ("e1", "s1")])
         elif key[1] == prompts.SETTINGS:
             fake_github[key] = "\n".join(ln for ln in text.split("\n") if "aiAnnotationPrompt" not in ln
                                          and not ln.strip().startswith(('"Second', '/*')))
@@ -522,8 +523,39 @@ def test_setup_twice_then_uninstall_leaves_nothing(env, fake_github):
     ws = tmp_path / "ws"
     assert not (ws / "jasp/personas/evelyn.md").exists()
     assert not (ws / ".claude/commands/annotate.md").exists()
+    out = " ".join(capsys.readouterr().out.split())
+    assert f"Full Fat no longer needs {ws / 'jasp/personas/evelyn.md'}, so it was removed." in out
+    assert f"{ws / 'jasp/personas/socrates.md'} is yours now (you changed it), so Full Fat left it." in out
+    (ws / "jasp/personas/socrates.md").unlink()
     assert cli.main(["uninstall", "--yes"]) == 0
     assert not ws.exists(), sorted(str(p.relative_to(ws)) for p in ws.rglob("*"))
+
+
+def test_uninstall_keeps_the_users_own_claude_md(env):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "CLAUDE.md").write_text("@AGENTS.md\n")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert (ws / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
+def test_uninstall_leaves_a_linked_settings_file_and_says_so(env, capsys):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    shared = tmp_path / "shared.json"
+    shared.write_text('{"mcpServers": {"mine": {"command": "x"}}}')
+    (ws / ".mcp.json").symlink_to(shared)
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    capsys.readouterr()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert (ws / ".mcp.json").is_symlink() and "jasp" in json.loads(shared.read_text())["mcpServers"]
+    assert "is a link to a file elsewhere, so Full Fat's entry for JASP was left in it" in " ".join(
+        capsys.readouterr().out.split())
 
 
 def test_uninstall_keeps_the_users_own_settings_entries(env, capsys):

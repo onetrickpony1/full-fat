@@ -104,11 +104,11 @@
 - **Uninstall no longer leaves files behind after setup ran more than once.** Running setup again forgot
   `CLAUDE.md`, and a persona or `/annotate` command that the newer JASP no longer has, so uninstall left them
   and the chat folder. Setup now keeps track of them, and removes its own files that it no longer writes
-  (unless you changed them).
+  (unless you changed them). It tells you which files it removed and which it left to you.
 - **Uninstall keeps your own entries in `.mcp.json` and `.claude/settings.json`.** Full Fat adds its entries
   to these files, but uninstall deleted them whole, with your own servers, hooks and rules in them. Uninstall
   now takes out only Full Fat's entries, keeps any of its values you changed, and deletes a file only when
-  nothing of yours is left in it.
+  Full Fat made it and nothing of yours is left in it. Files and sections you made stay, even when empty.
 - **Uninstall removes Codex's trust entry for every chat folder.** After setup with a second chat folder
   (`--dir`), uninstall removed only the last folder's entry from Codex's settings, and when you had no Codex
   settings before, it left an empty settings file. It now removes the entry for each folder Full Fat trusted,

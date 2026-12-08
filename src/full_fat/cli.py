@@ -266,6 +266,10 @@ def cmd_setup(a, ui: UI) -> int:
         ui.say("  " + n)
     for old in res.kept_old:
         ui.say(f"  You had changed a file Full Fat updates, so your copy is kept as {keep(old)}")
+    for rel in res.removed:
+        ui.say(f"  Full Fat no longer needs {keep(folder / rel)}, so it was removed.")
+    for rel in res.dropped:
+        ui.say(f"  {keep(folder / rel)} is yours now (you changed it), so Full Fat left it.")
     connector_ok = warm_connector(folder, ui)
 
     if "codex" in keys and not a.no_trust:
@@ -758,11 +762,11 @@ def remove_chat_folder(folder: Path, ui: UI) -> None:
     files = m.get("files") if isinstance(m.get("files"), dict) else {}
     # settings files Full Fat merged into: only its own entries come out, the file goes only when that leaves
     # nothing of yours
-    rest = workspace.unmerge(folder, m)
-    ours, changed = [folder / rel for rel, left in rest.items() if not left], []
-    write_back = {folder / rel: left for rel, left in rest.items() if left}
+    rest, links = workspace.unmerge(folder, m)
+    ours, changed = [folder / rel for rel, u in rest.items() if u.delete], []
+    write_back = {folder / rel: u.data for rel, u in rest.items() if not u.delete and u.changed}
     for rel, digest in files.items():
-        if rel in rest:
+        if rel in rest or rel in links:
             continue
         p = folder / rel
         if p.is_file() and not p.is_symlink() and folder.resolve() in p.resolve().parents:
@@ -774,12 +778,14 @@ def remove_chat_folder(folder: Path, ui: UI) -> None:
         for n in names + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
             if Path(root, n) not in listed:
                 other += 1
-    other += len(changed)
+    other += len(changed) + sum(1 for u in rest.values() if not u.delete)
     if other:
         ui.say(f"  The chat folder also has {other} other file(s), folder link(s) or changed file(s). They are kept.")
     if write_back:
         names = " and ".join(p.relative_to(folder).as_posix() for p in write_back)
         ui.say(f"  Your own entries in {names} are kept. Only Full Fat's entries come out.")
+    for rel in links:
+        ui.say(f"  {keep(folder / rel)} is a link to a file elsewhere, so Full Fat's entry for JASP was left in it.")
     if not ui.yes_no(f"Delete the files Full Fat made in {keep(folder)}?", True, on_eof=False):
         ui.say(f"  Kept {keep(folder)}")
         return

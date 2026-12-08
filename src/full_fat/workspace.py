@@ -283,10 +283,16 @@ def merge_claude_settings(old: dict, careful: bool, read_rules: list[str], model
 
 
 # What Full Fat adds to the JSON settings files it merges into, so uninstall can take out only that. The
-# manifest's "merged" maps each file to {dotted key: value}. For these list keys the value is the list of items
-# Full Fat added. For every other key it is the whole value, taken out only while it is unchanged.
+# manifest's "merged" maps each file to a record:
+# - "added": {dotted key: value}. For the list keys the value is the list of items Full Fat added. For every
+#   other key it is the whole value, taken out only while it is unchanged.
+# - "created": the tables and lists Full Fat made (they go again when they are empty).
+# - "existed": whether the file was there before Full Fat (then it is never deleted).
 LIST_KEYS = ("enabledMcpjsonServers", "permissions.allow", "permissions.ask", "permissions.deny")
 SCALAR_KEYS = ("env.MAX_MCP_OUTPUT_TOKENS", "permissions.defaultMode")
+CONTAINERS = {".mcp.json": ["mcpServers"],
+              ".claude/settings.json": ["enabledMcpjsonServers", "env", "permissions", "permissions.allow",
+                                        "permissions.ask", "permissions.deny"]}
 _MISSING = object()
 
 
@@ -300,7 +306,7 @@ def _get(data, key: str):
 
 def settings_added(before: dict, merged: dict, careful: bool, read_rules: list[str], old_added: dict) -> dict:
     """What this run's merge adds to .claude/settings.json. Something already there counts as Full Fat's only
-    when an earlier run recorded it as added."""
+    when an earlier run recorded it as added (and that record is trusted, see previous_record)."""
     fresh = merge_claude_settings({}, careful, read_rules)
     added: dict = {}
     for key in LIST_KEYS:
@@ -337,46 +343,78 @@ def guess_added(rel: str, data: dict) -> dict:
     return added
 
 
-def undo_merge(data: dict, added: dict) -> dict:
-    """The file's settings without what Full Fat added. Values you changed stay. Tables left empty go too."""
+def _holds(data: dict, added: dict) -> bool:
+    """The file still has every list item the record says Full Fat added (you may have changed a value)."""
+    for key in LIST_KEYS:
+        items = added.get(key)
+        if isinstance(items, list) and items:
+            cur = _get(data, key)
+            if not isinstance(cur, list) or any(x not in cur for x in items):
+                return False
+    return True
+
+
+def previous_record(rel: str, data: dict, text: str | None, manifest: dict) -> dict | None:
+    """The record of what Full Fat added to the file last time, if it can be trusted: the file is exactly as
+    Full Fat left it, or it still holds everything Full Fat added (you only added to it or changed a value).
+    A file you deleted and made again is not Full Fat's. A manifest from Full Fat 0.1.0, which has no record:
+    the entries Full Fat writes, as if Full Fat had made the file. None: nothing in the file is Full Fat's."""
+    merged = manifest.get("merged") if isinstance(manifest.get("merged"), dict) else {}
+    files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
+    rec = merged.get(rel)
+    if isinstance(rec, dict) and isinstance(rec.get("added"), dict):
+        if (text is not None and files.get(rel) == sha(text)) or _holds(data, rec["added"]):
+            return {"added": rec["added"], "existed": rec.get("existed") is not False,
+                    "created": [c for c in rec.get("created") or [] if c in CONTAINERS[rel]]}
+        return None
+    if "merged" not in manifest and rel in files:
+        return {"added": guess_added(rel, data), "existed": False,
+                "created": [c for c in CONTAINERS[rel] if _get(data, c) is not _MISSING]}
+    return None
+
+
+def undo_merge(data: dict, added: dict, created: list[str]) -> dict:
+    """The file's settings without what Full Fat added. Values you changed stay. Tables and lists Full Fat made
+    go when they are empty, yours stay."""
     out = json.loads(json.dumps(data))
     for key, value in added.items():
         *parents, last = key.split(".")
-        chain, node = [], out
-        for part in parents:
-            if not isinstance(node.get(part), dict):
-                node = None
-                break
-            chain.append((node, part))
-            node = node[part]
-        if node is None or last not in node:
+        node = _get(out, ".".join(parents)) if parents else out
+        if not isinstance(node, dict) or last not in node:
             continue
         if key in LIST_KEYS:
-            if not isinstance(node[last], list) or not isinstance(value, list):
-                continue
-            node[last] = [x for x in node[last] if x not in value]
-            if node[last]:
-                continue
-        elif node[last] != value:
-            continue
-        del node[last]
-        for parent, part in reversed(chain):
-            if parent[part]:
-                break
-            del parent[part]
+            if isinstance(node[last], list) and isinstance(value, list):
+                node[last] = [x for x in node[last] if x not in value]
+        elif node[last] == value:
+            del node[last]
+    for key in sorted(created, key=lambda k: k.count("."), reverse=True):  # the deepest first
+        *parents, last = key.split(".")
+        node = _get(out, ".".join(parents)) if parents else out
+        if isinstance(node, dict) and node.get(last) in ({}, []):
+            del node[last]
     return out
 
 
-def unmerge(folder: Path, manifest: dict) -> dict[str, dict]:
-    """For each JSON settings file Full Fat merged into: what is left once Full Fat's part is taken out ({}:
-    nothing, so the file can go). A file that is gone, not a plain file in the folder, or not readable JSON is
-    left out, and so is a file from before Full Fat recorded what it added that has changed since."""
+@dataclass
+class Unmerged:
+    data: dict  # what is left
+    delete: bool  # nothing of yours is left and Full Fat made the file
+    changed: bool  # Full Fat's entries were in it
+
+
+def unmerge(folder: Path, manifest: dict) -> tuple[dict[str, Unmerged], list[str]]:
+    """For each JSON settings file Full Fat merged into: what is left once Full Fat's part is taken out. A file
+    that is gone or not readable JSON is left out, and so is a file whose record can't be trusted
+    (previous_record) or from Full Fat 0.1.0 that has changed since. Also returns the files that are links
+    (to a file elsewhere), which uninstall leaves alone."""
     folder = Path(folder)
-    merged = manifest.get("merged") if isinstance(manifest.get("merged"), dict) else {}
-    files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
-    out: dict[str, dict] = {}
-    for rel in (".mcp.json", ".claude/settings.json"):
+    out: dict[str, Unmerged] = {}
+    links = []
+    for rel in CONTAINERS:
         path = folder / rel
+        if path.is_symlink():
+            links.append(rel)
+            continue
         if not _inside(folder, path):
             continue
         try:
@@ -386,14 +424,15 @@ def unmerge(folder: Path, manifest: dict) -> dict[str, dict]:
             continue
         if not isinstance(data, dict):
             continue
-        if isinstance(merged.get(rel), dict):
-            added = merged[rel]
-        elif files.get(rel) == sha(text):
-            added = guess_added(rel, data)
-        else:
+        files = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
+        if "merged" not in manifest and files.get(rel) != sha(text):
             continue
-        out[rel] = undo_merge(data, added)
-    return out
+        rec = previous_record(rel, data, text, manifest)
+        if rec is None:
+            continue
+        left = undo_merge(data, rec["added"], rec["created"])
+        out[rel] = Unmerged(left, not left and not rec["existed"], left != data)
+    return out, links
 
 
 def annotate_md(prompts: Prompts) -> str | None:
@@ -404,7 +443,8 @@ def annotate_md(prompts: Prompts) -> str | None:
 class Result:
     written: list[str] = field(default_factory=list)
     kept_old: list[str] = field(default_factory=list)
-    removed: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)  # Full Fat's files a rerun no longer writes, deleted
+    dropped: list[str] = field(default_factory=list)  # the same but changed by you: kept, no longer Full Fat's
 
 
 def _load_json(path: Path, result: Result, stamp: str) -> dict:
@@ -437,7 +477,9 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         manifest = {}
-    old_hashes = manifest.get("files", {}) if isinstance(manifest, dict) else {}
+    if not isinstance(manifest, dict):
+        manifest = {}
+    old_hashes = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
     new_hashes: dict[str, str] = {}
 
     def write_text(rel: str, content: str) -> None:
@@ -475,7 +517,10 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     cur_claude = claude_md.read_text(encoding="utf-8", errors="replace") if claude_md.is_file() else None
     if cur_claude is not None and "@AGENTS.md" in cur_claude:
         # yours or ours: either way it already pulls in AGENTS.md. Ours stays in the manifest.
-        if old_hashes.get("CLAUDE.md") == sha(cur_claude) or cur_claude == template("claude-md.txt"):
+        # A copy that is exactly the template counts too, but only in a folder from Full Fat 0.1.0 (which did not
+        # list it after a rerun), never in a folder Full Fat sets up for the first time.
+        old_folder = bool(manifest) and "merged" not in manifest and "CLAUDE.md" not in old_hashes
+        if old_hashes.get("CLAUDE.md") == sha(cur_claude) or (old_folder and cur_claude == template("claude-md.txt")):
             new_hashes["CLAUDE.md"] = sha(cur_claude)
     else:
         write_text("CLAUDE.md", template("claude-md.txt"))
@@ -485,9 +530,8 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     write_text(".codex/config.toml", codex_config(uvx, host, port, careful, connector_url))
 
     # JSON settings: merged, so anything else in them stays
-    old_merged = manifest.get("merged") if isinstance(manifest, dict) else None
-    old_merged = old_merged if isinstance(old_merged, dict) else {}
     mcp_path = folder / ".mcp.json"
+    mcp_rec = _before_merge(folder, ".mcp.json", manifest)
     mcp = _load_json(mcp_path, result, stamp)
     servers = mcp.get("mcpServers") if isinstance(mcp.get("mcpServers"), dict) else {}
     servers = dict(servers)
@@ -497,6 +541,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     result.written.append(".mcp.json")
 
     settings_path = folder / ".claude" / "settings.json"
+    settings_rec = _before_merge(folder, ".claude/settings.json", manifest)
     settings = _load_json(settings_path, result, stamp)
     rules = plot_rules(plot_dirs, home, platform)
     if isinstance(manifest, dict) and manifest:
@@ -507,14 +552,10 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
         model_ours = settings.get("model") == "opus"
         effort_ours = False
     merged = merge_claude_settings(settings, careful, rules, model_ours, effort_ours)
-    if isinstance(old_merged.get(".claude/settings.json"), dict):
-        old_added = old_merged[".claude/settings.json"]
-    elif ".claude/settings.json" in old_hashes:  # a manifest from before Full Fat recorded what it added
-        old_added = guess_added(".claude/settings.json", settings)
-    else:
-        old_added = {}
-    added = {".mcp.json": {"mcpServers.jasp": servers["jasp"]},
-             ".claude/settings.json": settings_added(settings, merged, careful, rules, old_added)}
+    added = {".mcp.json": dict(mcp_rec, added={"mcpServers.jasp": servers["jasp"]}),
+             ".claude/settings.json": dict(settings_rec, added=settings_added(
+                 settings, merged, careful, rules, settings_rec.pop("old_added")))}
+    mcp_rec.pop("old_added")
     write_json(settings_path, merged)
     result.written.append(".claude/settings.json")
     new_hashes[".claude/settings.json"] = sha(_json_text(merged))
@@ -526,15 +567,36 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
         if rel in new_hashes or not isinstance(digest, str):
             continue
         path = folder / rel
-        if _inside(folder, path) and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
+        if not _inside(folder, path):
+            continue
+        if hashlib.sha256(path.read_bytes()).hexdigest() == digest:
             path.unlink()
             result.removed.append(rel)
             _remove_empty_parents(folder, path)
+        else:
+            result.dropped.append(rel)
 
     write_json(manifest_path, {"full_fat": __version__, "jasp_ref": prompts.ref, "persona": persona,
                                 "careful": careful, "host": host, "port": port, "files": new_hashes,
                                 "merged": added})
     return result
+
+
+def _before_merge(folder: Path, rel: str, manifest: dict) -> dict:
+    """What is known about a JSON settings file before this run merges into it: whether it was there before
+    Full Fat, the tables and lists Full Fat made, and what an earlier run added (old_added)."""
+    path = folder / rel
+    try:
+        text = path.read_text(encoding="utf-8") if path.is_file() else None
+        data = json.loads(text) if text is not None else {}
+    except (OSError, ValueError):
+        text, data = None, {}
+    data = data if isinstance(data, dict) else {}
+    rec = previous_record(rel, data, text, manifest) if text is not None else None
+    if rec is None:
+        rec = {"added": {}, "existed": os.path.lexists(path), "created": []}
+    created = [c for c in CONTAINERS[rel] if c in rec["created"] or _get(data, c) is _MISSING]
+    return {"existed": rec["existed"], "created": created, "old_added": rec["added"]}
 
 
 def _inside(folder: Path, path: Path) -> bool:

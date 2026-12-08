@@ -306,6 +306,12 @@ def test_rerun_removes_full_fats_files_it_no_longer_writes(tmp_path, p):
     assert "jasp/personas/evelyn.md" in res.removed
 
 
+def left(folder, manifest=None):
+    """What uninstall leaves of each JSON settings file (None: the file goes)."""
+    rest, _ = workspace.unmerge(folder, manifest if manifest is not None else workspace.read_manifest(folder))
+    return {rel: None if u.delete else u.data for rel, u in rest.items()}
+
+
 def test_unmerge_takes_out_only_full_fats_entries(tmp_path, p):
     # the folder had the user's own settings before setup
     (tmp_path / ".claude").mkdir()
@@ -320,7 +326,7 @@ def test_unmerge_takes_out_only_full_fats_entries(tmp_path, p):
     s["model"] = "sonnet"
     (tmp_path / ".claude/settings.json").write_text(json.dumps(s))
     build(tmp_path, p, careful=True)
-    rest = workspace.unmerge(tmp_path, workspace.read_manifest(tmp_path))
+    rest = left(tmp_path)
     assert rest[".mcp.json"] == {"mcpServers": {"mine": {"command": "x"}}}
     assert rest[".claude/settings.json"] == {
         "hooks": {"Stop": []}, "env": {"MAX_MCP_OUTPUT_TOKENS": "100000"}, "model": "sonnet",
@@ -330,12 +336,11 @@ def test_unmerge_takes_out_only_full_fats_entries(tmp_path, p):
 def test_unmerge_of_a_new_folder_leaves_nothing_but_keeps_changed_values(tmp_path, p):
     build(tmp_path, p)
     build(tmp_path, p)
-    assert workspace.unmerge(tmp_path, workspace.read_manifest(tmp_path)) == {
-        ".mcp.json": {}, ".claude/settings.json": {}}
+    assert left(tmp_path) == {".mcp.json": None, ".claude/settings.json": None}
     s = json.loads((tmp_path / ".claude/settings.json").read_text())
     s["env"]["MAX_MCP_OUTPUT_TOKENS"] = "50000"  # the user changed Full Fat's value: it stays
     (tmp_path / ".claude/settings.json").write_text(json.dumps(s))
-    rest = workspace.unmerge(tmp_path, workspace.read_manifest(tmp_path))
+    rest = left(tmp_path)
     assert rest[".claude/settings.json"] == {"env": {"MAX_MCP_OUTPUT_TOKENS": "50000"}}
 
 
@@ -345,13 +350,81 @@ def test_unmerge_with_a_manifest_from_before_the_record(tmp_path, p):
     m = workspace.read_manifest(tmp_path)
     del m["merged"]
     (tmp_path / ".full-fat.json").write_text(json.dumps(m))
-    rest = workspace.unmerge(tmp_path, m)
-    assert rest == {".mcp.json": {"mcpServers": {"mine": {"command": "x"}}}, ".claude/settings.json": {}}
+    rest = left(tmp_path, m)
+    assert rest == {".mcp.json": {"mcpServers": {"mine": {"command": "x"}}}, ".claude/settings.json": None}
     # changed since, so what is Full Fat's cannot be told apart: kept whole, as before
     (tmp_path / ".claude/settings.json").write_text(json.dumps({"hooks": {}, "env": {}}))
-    assert ".claude/settings.json" not in workspace.unmerge(tmp_path, m)
+    assert ".claude/settings.json" not in left(tmp_path, m)
     # a rerun records what Full Fat added, so the next uninstall can take it out
     build(tmp_path, p)
-    rest = workspace.unmerge(tmp_path, workspace.read_manifest(tmp_path))
+    rest = left(tmp_path)
     assert rest[".claude/settings.json"] == {"hooks": {}} and rest[".mcp.json"] == {
         "mcpServers": {"mine": {"command": "x"}}}
+
+
+def test_users_own_claude_md_is_never_claimed(tmp_path, p):
+    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n")  # the user's, though it reads like Full Fat's
+    build(tmp_path, p)
+    build(tmp_path, p)
+    assert "CLAUDE.md" not in workspace.read_manifest(tmp_path)["files"]
+
+
+def test_claude_md_of_a_0_1_0_folder_is_claimed_on_a_rerun(tmp_path, p):
+    build(tmp_path, p)
+    m = workspace.read_manifest(tmp_path)
+    del m["merged"], m["files"]["CLAUDE.md"]  # how Full Fat 0.1.0 left it after a rerun
+    (tmp_path / ".full-fat.json").write_text(json.dumps(m))
+    build(tmp_path, p)
+    assert "CLAUDE.md" in workspace.read_manifest(tmp_path)["files"]
+
+
+@pytest.mark.parametrize("rel, text", [
+    (".mcp.json", {"mcpServers": {}}),
+    (".claude/settings.json", {"env": {}, "permissions": {"allow": []}}),
+    (".claude/settings.json", {}),
+])
+def test_files_and_tables_the_user_made_stay_even_when_empty(tmp_path, p, rel, text):
+    (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / rel).write_text(json.dumps(text))
+    build(tmp_path, p)
+    build(tmp_path, p)
+    assert left(tmp_path)[rel] == text
+
+
+def test_a_file_made_again_by_the_user_is_not_full_fats(tmp_path, p):
+    build(tmp_path, p)
+    (tmp_path / ".claude/settings.json").write_text(json.dumps({"permissions": {"deny": ["Bash"]}}))
+    build(tmp_path, p)
+    assert left(tmp_path)[".claude/settings.json"] == {"permissions": {"deny": ["Bash"]}}
+
+
+def test_a_changed_value_does_not_make_full_fats_entries_yours(tmp_path, p):
+    build(tmp_path, p)
+    s = json.loads((tmp_path / ".claude/settings.json").read_text())
+    s["permissions"]["defaultMode"] = "plan"
+    s["hooks"] = {}
+    (tmp_path / ".claude/settings.json").write_text(json.dumps(s))
+    build(tmp_path, p)
+    assert left(tmp_path)[".claude/settings.json"] == {"permissions": {"defaultMode": "plan"}, "hooks": {}}
+
+
+def test_rerun_reports_what_it_removed_and_what_it_left(tmp_path, p):
+    build(tmp_path, p)
+    (tmp_path / "jasp/personas/socrates.md").write_text("mine\n")
+    del p.personas["evelyn"], p.personas["socrates"]
+    res = build(tmp_path, p)
+    assert res.removed == ["jasp/personas/evelyn.md"] and res.dropped == ["jasp/personas/socrates.md"]
+
+
+def test_odd_manifest_files_are_ignored(tmp_path, p):
+    build(tmp_path, p)
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.txt"
+    outside.write_text("hi\n")
+    m = workspace.read_manifest(tmp_path)
+    m["files"].update({f"../{outside.name}": workspace.sha("hi\n"), str(outside): workspace.sha("hi\n")})
+    (tmp_path / ".full-fat.json").write_text(json.dumps(m))
+    build(tmp_path, p)
+    assert outside.exists()
+    m["files"] = ["x"]
+    (tmp_path / ".full-fat.json").write_text(json.dumps(m))
+    build(tmp_path, p)
