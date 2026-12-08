@@ -147,8 +147,8 @@ Pinned to `6f675f63977073d342a5f1998fe99c3511190924` (`workspace.JASP_MCP_SHA`) 
   - parallel calls collide: JASP answers the second with -32000 (verified). The assistant calls one at a time.
   - errors come back as normal results (`isError` false) without `error.data`; a timeout's message is empty.
   - started before JASP, jasp-mcp has no tools until the client acts on `tools/list_changed`. `full-fat launch`
-    pings JASP (`jasp.ping`, which takes any JSON-RPC answer with its `id`, a `result` or an
-    `error`, as connected: a busy JASP answers -32000) before it starts the chat, and the first `tools/list`
+    pings JASP (`jasp.ping`, which takes an answer with its `id` and a `result`, or JASP's busy
+    error -32000, as connected) before it starts the chat, and the first `tools/list`
     discovers the tools.
 - **Inner variable boxes are dropped silently** when set in the same `analysis_run` as the main boxes they take
   their variables from (Process `processModels[].modelNumberIndependent`/`modelNumberModeratorW` with

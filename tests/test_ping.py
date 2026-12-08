@@ -76,6 +76,7 @@ def test_ping_answered_by_a_busy_jasp():
     answer({"jsonrpc": "2.0", "id": 2, "result": {}}),              # someone else's answer
     answer({"jsonrpc": "2.0", "id": 1}),                            # neither result nor error
     answer({"id": 1, "error": "no"}),                               # error is not a JSON-RPC error object
+    answer({"jsonrpc": "2.0", "id": 1, "error": {"code": -32601, "message": "Method not found"}}),  # not JASP
     http(b"not json"),
 ])
 def test_ping_says_no_to_odd_answers(raw):

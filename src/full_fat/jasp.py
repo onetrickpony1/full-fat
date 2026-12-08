@@ -649,10 +649,14 @@ def running() -> bool:
     return False
 
 
+BUSY = -32000  # JASP's "Procedure call already in flight"
+
+
 def ping(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, timeout: float = 3) -> bool:
-    """Does JASP answer on its connection? (JSON-RPC ping, as jasp-mcp does.) Any JSON-RPC answer to this ping
-    counts, an error too: a busy JASP answers every call with -32000 "Procedure call already in flight" while
-    an analysis runs (jasprpcdispatcher.cpp v0.99.0 line 552), and it still has its connection."""
+    """Does JASP answer on its connection? (JSON-RPC ping, as jasp-mcp does.) A result counts, and so does
+    JASP's busy error, but not another program's JSON-RPC error. A busy JASP answers every call with -32000
+    "Procedure call already in flight" while an analysis runs (jasprpcdispatcher.cpp v0.99.0 line 552), and it
+    still has its connection."""
     host = connect_host(host)
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -667,8 +671,10 @@ def ping(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, timeout: float = 3)
             data = json.loads(r.read().decode("utf-8", "replace"))
     except (OSError, ValueError, http.client.HTTPException):
         return False
-    return isinstance(data, dict) and data.get("id") == 1 and \
-        ("result" in data or isinstance(data.get("error"), dict))
+    if not isinstance(data, dict) or data.get("id") != 1:
+        return False
+    error = data.get("error")
+    return "result" in data or (isinstance(error, dict) and error.get("code") == BUSY)
 
 
 def open_jasp(j: Jasp) -> bool:
