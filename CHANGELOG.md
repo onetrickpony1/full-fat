@@ -207,6 +207,10 @@
   settings before, it left an empty settings file. It now removes the entry for each folder Full Fat trusted,
   and deletes the settings file and Codex folder it made if nothing else is in them. It also tells you that
   the files in earlier chat folders are left as they are.
+- **Starting a second chat while JASP is busy no longer asks you to close JASP.** While an analysis ran, JASP
+  answered Full Fat's check with "busy", which Full Fat took for a JASP without its connection: it asked you to
+  close a working JASP, and `doctor` said the same. A busy answer now counts as connected. A program other than
+  JASP on JASP's port no longer makes the check crash.
 
 ## 0.1.0 - 2026-11-23
 

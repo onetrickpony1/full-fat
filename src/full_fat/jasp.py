@@ -41,6 +41,7 @@ v0.98.8, v0.99.0 and development on 2026-11-22):
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import os
@@ -632,7 +633,9 @@ def running() -> bool:
 
 
 def ping(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, timeout: float = 3) -> bool:
-    """Does JASP answer on its connection? (JSON-RPC ping, as jasp-mcp does.)"""
+    """Does JASP answer on its connection? (JSON-RPC ping, as jasp-mcp does.) Any JSON-RPC answer to this ping
+    counts, an error too: a busy JASP answers every call with -32000 "Procedure call already in flight" while
+    an analysis runs (jasprpcdispatcher.cpp v0.99.0 line 552), and it still has its connection."""
     host = connect_host(host)
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -645,9 +648,10 @@ def ping(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, timeout: float = 3)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8", "replace"))
-        return "result" in data
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return False
+    return isinstance(data, dict) and data.get("id") == 1 and \
+        ("result" in data or isinstance(data.get("error"), dict))
 
 
 def open_jasp(j: Jasp) -> bool:
