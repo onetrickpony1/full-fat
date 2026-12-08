@@ -28,6 +28,10 @@
 - **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
   other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
   the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **`--open-in` does what its help says.** `full-fat setup --app claude --open-in terminal` left ChatGPT chats in
+  the ChatGPT app, and `--open-in app` was accepted on a computer without the ChatGPT app, so setup skipped Codex
+  and only the Full Fat icon found out. `terminal` now moves both, and `app` without the app says so and sets up
+  ChatGPT chats in the Terminal.
 - **A mistake in your own Codex settings file is named as such.** When Codex's settings file in your home folder
   had a typing mistake, setup and `full-fat doctor` said your Codex was probably too old and told you to update
   it, which never helped. They now say that this file has a mistake, on which line, and to correct it.

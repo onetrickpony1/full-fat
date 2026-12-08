@@ -127,8 +127,13 @@ def chosen_apps(a, st: dict, ui: UI) -> list[str]:
 
 def chatgpt_place(a, st: dict, ui: UI) -> str:
     """Where a ChatGPT chat opens: "app" (the Codex side of the ChatGPT desktop app) or "terminal" (Codex)."""
-    if getattr(a, "open_in", None) in ("app", "terminal"):
-        return a.open_in
+    if getattr(a, "open_in", None) == "terminal":
+        return "terminal"
+    if getattr(a, "open_in", None) == "app":
+        if apps.desktop_app_found():
+            return "app"
+        ui.problem("Full Fat could not find the ChatGPT app, so ChatGPT chats open in the Terminal instead.")
+        return "terminal"
     if not apps.desktop_app_found():
         return "terminal"
     default = st.get("chatgpt_in") or "app"
@@ -297,7 +302,8 @@ def cmd_setup(a, ui: UI) -> int:
 
     ui.heading("Chat app")
     keys = chosen_apps(a, st, ui)
-    place = chatgpt_place(a, st, ui) if "codex" in keys else st.get("chatgpt_in")
+    # --open-in terminal or app is ChatGPT's place too, also when ChatGPT isn't set up this time
+    place = chatgpt_place(a, st, ui) if "codex" in keys or a.open_in in ("app", "terminal") else st.get("chatgpt_in")
     claude_in = claude_place(a, st)
     exes = {}
     for k in keys:

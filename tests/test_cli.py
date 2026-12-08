@@ -944,3 +944,22 @@ def test_a_broken_codex_settings_file_is_named_instead_of_blaming_the_version(en
     assert cli.main(["doctor"]) == 1
     out = " ".join(capsys.readouterr().out.split())
     assert "has a mistake" in out and "line 2" in out and "too old" not in out
+
+
+def test_open_in_terminal_moves_chatgpt_chats_with_claude_only(env):
+    tmp_path, conf = env
+    state.save({"chatgpt_in": "app"})
+    assert cli.main(setup_args(tmp_path, conf, "--open-in", "terminal")) == 0
+    assert state.load()["chatgpt_in"] == "terminal" and state.load()["claude_in"] == "terminal"
+
+
+def test_open_in_app_without_the_app_uses_the_terminal(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    fake = tmp_path / "bin" / "codex"
+    fake.write_text("")
+    monkeypatch.setenv("FULL_FAT_CODEX", str(fake))  # FULL_FAT_CHATGPT_APP=none: no ChatGPT app
+    assert cli.main(app_setup_args(tmp_path, conf) + ["--open-in", "app"]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "could not find the ChatGPT app" in out and "ChatGPT chats open in the ChatGPT app" not in out
+    assert "Codex is installed" in out
+    assert state.load()["chatgpt_in"] == "terminal"
