@@ -12,16 +12,6 @@
   hand" line) when `curl` is missing.
 
 ### Fixes
-- **A Microsoft Store or standalone JASP on Windows is now taken for the version it really is.** JASP's package
-  number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
-  showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
-  package number. A real 0.99.10 also no longer fetches 0.99.1's prompts. Not tried on Windows.
-- **Uninstall no longer forgets a chat folder you keep, or one from before.** Answering No to deleting the
-  chat folder's files still deleted Full Fat's record of it, so a second uninstall (and launch and doctor) looked
-  in `~/Full Fat` instead and did nothing, and a Codex trust entry it had to leave could never be taken out. After
-  setup in a second folder, uninstall cleaned only that one and left the first without a word. Setup now
-  remembers every chat folder it made, uninstall offers each one, and it keeps the record of a folder you kept
-  (with the line to remove it later) or a trust entry it left.
 - **A CLAUDE.md that links to AGENTS.md no longer leaves the chat without instructions.** Setup wrote through
   links: it read AGENTS.md's new text through the link and then wrote `@AGENTS.md` through it into AGENTS.md, so
   Claude and Codex got no instructions, and a linked `.claude` or `.codex` folder shared with other projects got
@@ -61,6 +51,10 @@
 - **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
   other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
   the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **A Microsoft Store or standalone JASP on Windows is now taken for the version it really is.** JASP's package
+  number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
+  showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
+  package number. A real 0.99.10 also no longer fetches 0.99.1's prompts. Not tried on Windows.
 - **`doctor` reports the JASP you have now, not the one found at setup.** After a JASP update it kept saying the
   old version until setup was run again. Full Fat now finds the installed version afresh each time and uses a
   saved version only when you typed it with `--jasp-version`. A version saved by Full Fat 0.1.0 still counts
@@ -126,7 +120,8 @@
   your administrator's settings chose them. Codex got its model the same way although an older Codex's active
   profile chose one. Full Fat now leaves those choices alone and reads them as Claude Code does. An effort
   `/effort` saved for one model counts only when that model starts, also after an alias such as `opus` has
-  moved to a newer model. `opusplan` counts as the two models it runs. A top-level effort that Claude Code
+  moved to a newer model. With `opusplan`, an effort saved for either of the two models it runs counts. A
+  top-level effort that Claude Code
   ignores for the model that starts no longer stops Full Fat from asking for high effort.
 - **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
   the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
