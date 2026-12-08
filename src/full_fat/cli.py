@@ -291,13 +291,15 @@ def cmd_setup(a, ui: UI) -> int:
             ui.say("  If your Mac asks whether Terminal may use your Desktop folder, click Allow.")
         made: list[Path] = []  # filled as files are written, so a failure halfway still records them
         left: list[Path] = []
+        lost_picture: list[Path] = []
         try:
-            launcher.create(folder, recorded=st.get("launchers", []), made=made, left=left)
+            launcher.create(folder, recorded=st.get("launchers", []), made=made, left=left,
+                            lost_picture=lost_picture)
         except OSError:
             start = len(made)
             try:
                 launcher.create(folder, desktop=Path.home(), recorded=[*st.get("launchers", []), *made],
-                                made=made, left=left)
+                                made=made, left=left, lost_picture=lost_picture)
                 icon_place = "in your home folder"
                 shown = next((x for x in made[start:] if not launcher.is_icon_file(x)), Path.home())
                 ui.say(f"  Full Fat could not put the icon on the Desktop, so it is in your home folder: "
@@ -306,7 +308,11 @@ def cmd_setup(a, ui: UI) -> int:
                 ui.problem(f"Full Fat could not make the Full Fat icon ({e}).")
         launchers = list(dict.fromkeys(str(x) for x in made))
         for x in dict.fromkeys(left):
-            ui.say(f"  There is already a file {keep(x)} that Full Fat did not make, so Full Fat left it alone.")
+            ui.say(f"  There is already a file {keep(x)} that isn't Full Fat's (or was changed), so Full Fat "
+                   "left it alone.")
+        for x in lost_picture:
+            ui.say(f"  Full Fat updated {keep(x)} but could not give it the carton picture again, so it shows "
+                   "Terminal's icon. Double-clicking it still works.")
         for x in launchers:
             if not launcher.is_icon_file(x) and Path(x).parent != state.config_dir():
                 ui.ok(f'"{launcher.label(x)}" icon: {keep(x)}')

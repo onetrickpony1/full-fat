@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterable
 from importlib import resources
 from pathlib import Path
@@ -211,11 +212,24 @@ def _write_file(dest: Path, data: bytes, executable: bool = False) -> None:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
         os.chmod(tmp, _mode(executable))
-        os.replace(tmp, dest)
+        _replace(tmp, dest)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+
+
+def _replace(tmp: str, dest: Path) -> None:
+    """os.replace, tried a few times on Windows, where a virus scanner or Explorer's preview may hold dest for a
+    moment. (The temporary file sits next to dest, so on Windows it may show on the Desktop for that moment.)"""
+    for attempt in range(5):
+        try:
+            os.replace(tmp, dest)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == 4:
+                raise
+            time.sleep(0.1)
 
 
 def _taken(path: Path, recorded: set[str]) -> bool:
@@ -306,10 +320,12 @@ def make_shortcut(lnk: Path, target: Path, folder: Path, icon: Path) -> bool:
 
 
 def create(folder: Path, desktop: Path | None = None, recorded: Iterable[str | Path] = (),
-           made: list[Path] | None = None, left: list[Path] | None = None) -> list[Path]:
+           made: list[Path] | None = None, left: list[Path] | None = None,
+           lost_picture: list[Path] | None = None) -> list[Path]:
     """Write the launcher(s). Returns the files written, which are also added to made as they are written (so a
     caller still knows them when a later step fails). recorded: the files Full Fat's state records, the only ones
-    that may be replaced. left gets the paths that were in the way and left alone."""
+    that may be replaced. left gets the paths that were in the way and left alone. lost_picture gets a macOS
+    launcher that was rewritten and could not get the carton picture again."""
     desktop = desktop or desktop_dir()
     cmd = full_fat_command()
     made = [] if made is None else made
@@ -320,9 +336,11 @@ def create(folder: Path, desktop: Path | None = None, recorded: Iterable[str | P
     elif sys.platform == "darwin":
         p = _free_path(desktop / f"{NAME}.command", rec, left)
         if p:
+            rewritten = os.path.lexists(p)
             _write_file(p, mac_script(cmd, folder).encode("utf-8"), executable=True)
             made.append(p)
-            set_mac_icon(p)
+            if not set_mac_icon(p) and rewritten and lost_picture is not None:
+                lost_picture.append(p)
     else:
         share = data_home()
         icon = LINUX_ICON
@@ -371,6 +389,9 @@ def _create_windows(cmd: list[str], folder: Path, desktop: Path, recorded: set[s
         if make_shortcut(lnk, script, folder, icon):
             made += [lnk, script, icon]
             return
+        with contextlib.suppress(OSError):  # PowerShell may have saved it before it failed
+            if not lnk.is_symlink() and lnk.is_file() and is_ours(lnk):
+                lnk.unlink()
     for p in (script, icon):
         if p:
             with contextlib.suppress(OSError):

@@ -354,3 +354,50 @@ def test_a_launcher_is_labelled_by_its_name():
 def test_a_program_path_with_a_percent_sign_goes_through_sh():
     args = desktop_exec_args(launcher.desktop_exec(["/home/u/100% x/full-fat", "launch"]))
     assert args == ["/bin/sh", "-c", 'exec "$0" "$@"', "/home/u/100% x/full-fat", "launch"]
+
+
+def test_windows_removes_a_shortcut_saved_before_powershell_failed(tmp_path, monkeypatch):
+    monkeypatch.setenv("FULL_FAT_CONFIG", str(tmp_path / "cfg"))
+    desk = tmp_path / "Desktop"
+
+    def half_shortcut(lnk, target, folder, icon):  # saved, then failed
+        lnk.write_bytes(launcher.shortcut_env(lnk, target, folder, icon)["FULL_FAT_DESC"].encode("utf-16-le"))
+        return False
+    monkeypatch.setattr(launcher, "make_shortcut", half_shortcut)
+    made = []
+    launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", desk, set(), made, [])
+    assert made == [desk / "Full Fat.cmd"] and not (desk / "Full Fat.lnk").exists()
+
+
+def test_windows_replace_retries_while_the_file_is_busy(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher.os, "name", "nt")
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    real, calls = os.replace, []
+
+    def busy(src, dst):
+        calls.append(dst)
+        if len(calls) < 3:
+            raise PermissionError("in use")
+        real(src, dst)
+    monkeypatch.setattr(launcher.os, "replace", busy)
+    launcher._write_file(tmp_path / "x.cmd", b"data")
+    assert (tmp_path / "x.cmd").read_bytes() == b"data" and len(calls) == 3
+    calls.clear()
+
+    def always_busy(src, dst):
+        calls.append(dst)
+        raise PermissionError("in use")
+    monkeypatch.setattr(launcher.os, "replace", always_busy)
+    with pytest.raises(PermissionError):
+        launcher._write_file(tmp_path / "y.cmd", b"data")
+    assert len(calls) == 5 and not list(tmp_path.glob("*full-fat-tmp"))
+
+
+def test_mac_says_when_a_rewritten_launcher_lost_its_picture(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(launcher, "set_mac_icon", lambda p: False)
+    lost = []
+    made = launcher.create(tmp_path / "Full Fat", desktop=tmp_path, lost_picture=lost)
+    assert lost == []  # a new file never had the picture
+    launcher.create(tmp_path / "Full Fat", desktop=tmp_path, recorded=made, lost_picture=lost)
+    assert lost == made
