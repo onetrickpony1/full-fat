@@ -10,7 +10,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
 - **JASP's connection setting is on only while Full Fat opens JASP** (`link.py`). While `rpcServerEnabled` is on,
   any program on the computer can reach JASP, so it must never stay on. `full-fat launch` switches it on, starts
   JASP, waits until JASP answers, and switches it off again, also when it fails or is stopped (`cli.connect`'s
-  `finally`). Setup only backs up JASP's settings, records the original value and leaves it off. A user who had
+  `finally`). Closing the Terminal (SIGHUP), logout or shutdown (SIGTERM) stop it like Ctrl+C so the `finally`
+  runs (`cli.StopSignals`, handlers not SIG_IGN so JASP gets the defaults). A second Ctrl+C waits until the
+  switch-off is done. On Windows, closing the console window, logoff and shutdown switch it off in a
+  SetConsoleCtrlHandler handler (`cli.console_close_guard`, not tried on a real Windows machine). Setup only backs up JASP's settings, records the original value and leaves it off. A user who had
   it on before Full Fat keeps it (`link.users_own`). Only the key `rpcServerEnabled` is ever changed. Changing it
   while JASP runs is safe: JASP reads it once at start-up and writes back only keys it changed itself (see the
   end of `jasp.py`'s docstring for the source lines). On macOS go through `defaults` (cfprefsd caches plists).

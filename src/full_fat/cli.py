@@ -604,15 +604,122 @@ def connect(j: jasp.Jasp, host: str, port: int, ui: UI, is_running=None, ping=No
     """Make sure JASP is open and answers. Its connection is switched on only while Full Fat opens JASP, and
     is off again on disk however this ends (see link.py)."""
     store = j.write_store()
-    try:
-        return _connect(j, store, host, port, ui, is_running or jasp.running, ping or jasp.ping, start_wait)
-    finally:
-        if store is not None:
+    with StopSignals() as stops, console_close_guard(store):
+        try:
+            return _connect(j, store, host, port, ui, is_running or jasp.running, ping or jasp.ping, start_wait)
+        finally:
+            if store is not None:
+                with stops.held():
+                    try:
+                        link.switch_off(store)
+                    except OSError as e:
+                        ui.problem(f"Full Fat could not switch JASP's connection off again ({e}). Run full-fat "
+                                   "setup to try again.")
+
+
+class StopSignals:
+    """Closing the Terminal (SIGHUP) or logging out and shutting down (SIGTERM) would end Full Fat without its
+    `finally`, and JASP's connection setting would stay on. While this is active they stop Full Fat the way
+    Ctrl+C does, so the setting is switched off first. Inside held(), Ctrl+C and these wait until the block is
+    done, then stop Full Fat. Handlers, not SIG_IGN, so JASP started from here gets the default for each."""
+
+    NAMES = ("SIGHUP", "SIGTERM")
+
+    def __init__(self):
+        self.old: dict[int, object] = {}
+        self.holding = False
+        self.pending: int | None = None
+
+    def _stop(self, signum, frame) -> None:
+        if self.holding:
+            self.pending = self.pending or signum
+            return
+        if signum == signal.SIGINT:
+            raise KeyboardInterrupt
+        raise SystemExit(128 + signum)
+
+    def _catch(self, signums) -> None:
+        for n in signums:
             try:
+                self.old[n] = signal.signal(n, self._stop)
+            except ValueError:  # not the main thread
+                return
+
+    def _restore(self, signums) -> None:
+        for n in signums:
+            if n in self.old:
+                signal.signal(n, self.old.pop(n))
+
+    def __enter__(self) -> "StopSignals":
+        if os.name != "nt":
+            self._catch([getattr(signal, n) for n in self.NAMES if hasattr(signal, n)])
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._restore(list(self.old))
+
+    @contextlib.contextmanager
+    def held(self):
+        self._catch([signal.SIGINT])
+        self.holding = True
+        try:
+            yield
+        finally:
+            self.holding = False
+            self._restore([signal.SIGINT])
+            if self.pending is not None:
+                n, self.pending = self.pending, None
+                self._stop(n, None)
+
+
+CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT = 2, 5, 6
+
+
+class _WindowsConsole:
+    """SetConsoleCtrlHandler through ctypes. The callback object is kept so Windows never calls a freed one."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self.kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.kind = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+        self.kept = {}
+
+    def add(self, fn) -> None:
+        self.kept[fn] = self.kind(fn)
+        self.kernel32.SetConsoleCtrlHandler(self.kept[fn], True)
+
+    def remove(self, fn) -> None:
+        self.kernel32.SetConsoleCtrlHandler(self.kept.pop(fn), False)
+
+
+@contextlib.contextmanager
+def console_close_guard(store: jasp.Store | None, console=None):
+    """Windows ends a console program when its window is closed, or at logoff or shutdown, without any
+    `finally` (Python sees no signal for these). Windows first calls the handlers set with
+    SetConsoleCtrlHandler, on a thread of their own, and gives them about 5 seconds: this one switches JASP's
+    connection setting off. It returns False, so Windows then ends Full Fat as usual, and Ctrl+C still reaches
+    Python. console stands in for Windows in tests."""
+    if store is None or (console is None and os.name != "nt"):
+        yield
+        return
+
+    def closing(event: int) -> bool:
+        if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
+            with contextlib.suppress(Exception):
                 link.switch_off(store)
-            except OSError as e:
-                ui.problem(f"Full Fat could not switch JASP's connection off again ({e}). Run full-fat setup to "
-                           "try again.")
+        return False
+    try:
+        console = console or _WindowsConsole()
+        console.add(closing)
+    except Exception:  # no console API: carry on without
+        yield
+        return
+    try:
+        yield
+    finally:
+        with contextlib.suppress(Exception):
+            console.remove(closing)
 
 
 def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait) -> bool:
