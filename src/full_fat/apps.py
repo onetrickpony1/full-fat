@@ -140,6 +140,26 @@ def codex_home() -> Path:
 BOM = "\ufeff"
 
 
+def codex_settings_mistake() -> str | None:
+    """Why Codex can't read the user's own settings file (~/.codex/config.toml): "line N" for a TOML mistake, or
+    that it isn't UTF-8 text. None when it reads, or when there is none. Codex then fails before it reads
+    anything else, so an update doesn't help."""
+    import re  # noqa: PLC0415
+    cfg = codex_home() / "config.toml"
+    try:
+        text = cfg.read_bytes().decode("utf-8")
+    except OSError:
+        return None
+    except UnicodeDecodeError:
+        return "it is not plain text (UTF-8)"
+    try:
+        tomllib.loads(text.removeprefix(BOM))
+    except tomllib.TOMLDecodeError as e:
+        m = re.search(r"line (\d+)", str(e))
+        return f"line {m.group(1)}" if m else "it is not in the right form"
+    return None
+
+
 def read_keep(path: Path) -> str:
     """A text file exactly as it is, line endings included."""
     with open(path, encoding="utf-8", newline="") as f:

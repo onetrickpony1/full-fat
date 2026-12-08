@@ -512,3 +512,16 @@ def test_untrust_deletes_a_config_full_fat_made_only_while_empty(tmp_path, monke
     assert apps.remove_empty_codex_config() and not cfg.exists()
     cfg.write_text('model = "x"\n')  # Codex or the user wrote something since: kept
     assert not apps.remove_empty_codex_config() and cfg.read_text() == 'model = "x"\n'
+
+
+
+def test_codex_settings_mistake(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    assert apps.codex_settings_mistake() is None  # no file
+    cfg = tmp_path / "config.toml"
+    cfg.write_bytes(BOM.encode() + b'model = "x"\n')
+    assert apps.codex_settings_mistake() is None
+    cfg.write_text('model = "x"\n[tui\n')
+    assert apps.codex_settings_mistake() == "line 2"
+    cfg.write_bytes(b'model = "\xff"\n')
+    assert apps.codex_settings_mistake() == "it is not plain text (UTF-8)"

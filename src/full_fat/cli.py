@@ -215,10 +215,24 @@ def codex_update_line() -> str:
     return apps.CODEX.install_windows if os.name == "nt" else apps.CODEX.install_posix
 
 
-def codex_reads_folder(exe: str, folder: Path, ui: UI) -> bool:
-    """Setup's check that this Codex can read the chat folder's settings (an older one refuses them)."""
+def settings_mistake(where: str) -> str:
+    return f"Codex's own settings file in {keep(apps.codex_home())} has a mistake ({where}), so Codex can't start."
+
+
+SETTINGS_FIX = "correct the mistake or move that file away, then run Full Fat setup again"
+
+
+def codex_reads_folder(exe: str, folder: Path, ui: UI, told: bool = False) -> bool:
+    """Setup's check that this Codex can read the chat folder's settings (an older one refuses them). A mistake
+    in the user's own settings file is named instead (told: setup already named it)."""
     if apps.codex_folder_problem(exe, folder) is None:
         return True
+    where = apps.codex_settings_mistake()
+    if where:
+        if not told:
+            ui.problem(settings_mistake(where))
+            ui.say(f"  To fix it, {SETTINGS_FIX}.")
+        return False
     ui.problem("Codex could not read the chat folder's settings. This Codex is probably older than Full Fat "
                "needs.")
     ui.say(f"  Update Codex with this line in a Terminal window: {keep(codex_update_line())}")
@@ -321,6 +335,7 @@ def cmd_setup(a, ui: UI) -> int:
         ui.say(f"  {keep(folder / rel)} is yours now (you changed it), so Full Fat left it.")
     connector_ok = warm_connector(folder, ui)
 
+    told = False  # a mistake in Codex's own settings file was already named
     if "codex" in keys and not a.no_trust:
         made_config = not os.path.lexists(apps.codex_home() / "config.toml")
         made_home = not os.path.lexists(apps.codex_home())
@@ -343,11 +358,15 @@ def cmd_setup(a, ui: UI) -> int:
             ui.problem(DISTRUST)
             ui.say(f"  To change that, {distrust_fix(folder)}. Then run Full Fat setup again.")
             connector_ok = False
+        elif where := apps.codex_settings_mistake():  # Codex can't start at all, whatever its version
+            ui.problem(settings_mistake(where))
+            ui.say(f"  To fix it, {SETTINGS_FIX}.")
+            connector_ok, told = False, True
         else:
             ui.say("  Full Fat could not safely change Codex's settings file, so it left it alone.")
             ui.say("  When Codex asks whether you trust this folder, choose yes.")
 
-    if exes.get("codex") not in (None, "app") and not codex_reads_folder(exes["codex"], folder, ui):
+    if exes.get("codex") not in (None, "app") and not codex_reads_folder(exes["codex"], folder, ui, told):
         connector_ok = False
 
     launchers: list[str] = []
@@ -757,6 +776,9 @@ def cmd_doctor(a, ui: UI) -> int:
         ui.say("  JASP is not open (that is fine: the Full Fat icon opens it).")
     for k in st.get("apps") or ["claude"]:
         app = apps.APPS[k]
+        where = apps.codex_settings_mistake() if k == "codex" else None
+        if where:
+            bad(settings_mistake(where), SETTINGS_FIX.replace("Full Fat setup", "full-fat setup"))
         if k == "codex" and codex_distrusts(folder):
             bad(DISTRUST, f"{distrust_fix(folder)}, then run full-fat setup again")
         if k == "codex" and st.get("chatgpt_in") == "app":
@@ -775,7 +797,7 @@ def cmd_doctor(a, ui: UI) -> int:
             ui.ok(f"Signed in to {app.product}.")
         else:
             bad(f"Not signed in to {app.product}.", "run full-fat setup again, or double-click Full Fat")
-        if k == "codex" and folder.is_dir():
+        if k == "codex" and folder.is_dir() and not where:
             if apps.codex_folder_problem(exe, folder) is not None:
                 bad("Codex could not read the chat folder's settings (this Codex is probably too old).",
                     f"update Codex with {keep(codex_update_line())} , then run full-fat setup again")

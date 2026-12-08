@@ -231,7 +231,9 @@ What CI proves, and only this:
   opened in the app had none of those tools and ran at high effort.
   An older Codex CLI may refuse those keys, so setup and `doctor` run `codex mcp list` in the folder
   (`apps.codex_folder_problem`, 30 s): a non-zero exit whose text mentions the settings file is a problem, and
-  the message gives Codex's install line as the update. No Codex CLI (app route), a timeout or another error
+  the message gives Codex's install line as the update. When the user's own `~/.codex/config.toml` doesn't
+  parse (`apps.codex_settings_mistake`), Codex fails whatever its version, so the message names that file and
+  the line instead. No Codex CLI (app route), a timeout or another error
   passes. The CI stand-ins answer `mcp` with 0.
 - `jasp/`: the downloaded prompts and `source.txt`. `.full-fat.json`: the manifest.
 - `plots/` (only while or after a browser chat): copies of JASP's plot PNGs, made by `plots.Copier` in the

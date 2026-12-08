@@ -28,6 +28,9 @@
 - **JASP's version is found on a Flatpak in any language.** With the computer set to Dutch, Spanish, Russian and
   other languages, Flatpak printed "Versie:" instead of "Version:", so the version was never found: setup took
   the prompts from the development branch and an old JASP was not refused. Full Fat now asks Flatpak in English.
+- **A mistake in your own Codex settings file is named as such.** When Codex's settings file in your home folder
+  had a typing mistake, setup and `full-fat doctor` said your Codex was probably too old and told you to update
+  it, which never helped. They now say that this file has a mistake, on which line, and to correct it.
 - **Setup tells you when Codex was told not to trust the chat folder.** If your Codex settings marked the chat
   folder as untrusted, setup said to choose yes when Codex asks, but Codex never asks again and ignored the
   folder's settings, so ChatGPT chats had no JASP tools. Setup and `full-fat doctor` now say what happened and

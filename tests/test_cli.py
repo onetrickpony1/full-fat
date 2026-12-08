@@ -919,3 +919,28 @@ def test_setup_says_how_to_undo_codex_distrust_and_is_not_done(env, monkeypatch,
     out = " ".join(capsys.readouterr().out.split())
     assert "Codex was told not to trust the chat folder" in out and no_config_word(out)
 
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a POSIX shell stand-in")
+def test_a_broken_codex_settings_file_is_named_instead_of_blaming_the_version(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    cfg = tmp_path / "codex-home" / "config.toml"
+    cfg.parent.mkdir()
+    cfg.write_text('model = "gpt-5"\nmodel = \n')
+    fake = tmp_path / "bin" / "codex"
+    fake.write_text('#!/bin/sh\ncase "$1" in login) exit 0;; mcp) echo "Error loading config.toml: invalid" >&2; '
+                    "exit 1;; esac\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("FULL_FAT_CODEX", str(fake))
+    for extra in ([], ["--no-trust"]):
+        assert cli.main(app_setup_args(tmp_path, conf) + extra) == 1
+        out = " ".join(capsys.readouterr().out.split())
+        assert "Codex's own settings file" in out and "line 2" in out and str(cfg.parent) in out
+        assert apps.CODEX.install_posix not in out and "too old" not in out and "older than" not in out
+        assert no_config_word(out)
+        assert out.count("has a mistake") == 1
+    monkeypatch.setattr(jasp, "ping", lambda h, p, timeout=3: False)
+    pretend_uv_is_installed(monkeypatch)
+    assert cli.main(["doctor"]) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "has a mistake" in out and "line 2" in out and "too old" not in out
