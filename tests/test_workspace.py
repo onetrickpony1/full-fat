@@ -160,7 +160,8 @@ def test_old_setup_sh_workspace_is_updated_without_backups(tmp_path, p):
     (tmp_path / ".claude" / "commands").mkdir(parents=True)
     (tmp_path / "AGENTS.md").write_text("# JASP workspace\n\nold\n")
     (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n")
-    (tmp_path / ".codex/config.toml").write_text("# Full Fat: Codex settings\nmodel = \"x\"\n")
+    (tmp_path / ".codex/config.toml").write_text(
+        "# Full Fat: Codex settings for this folder (used once you trust the folder).\nmodel = \"x\"\n")
     (tmp_path / ".claude/commands/annotate.md").write_text("---\ndescription: Annotate a JASP analysis in x\n---\n")
     (tmp_path / ".claude/settings.json").write_text(json.dumps({"model": "opus", "permissions": {"allow": [
         "mcp__jasp__jasp_ping", "Read(~/.local/share/JASP/JASP/temp/**)"]}}))
@@ -168,6 +169,26 @@ def test_old_setup_sh_workspace_is_updated_without_backups(tmp_path, p):
     assert res.kept_old == []
     allow = json.loads((tmp_path / ".claude/settings.json").read_text())["permissions"]["allow"]
     assert allow.count("mcp__jasp__jasp_ping") == 1 and allow.count("Read(~/.local/share/JASP/JASP/temp/**)") == 1
+
+
+def test_files_full_fat_writes_now_never_look_like_the_old_setups(tmp_path, p):
+    # a folder uninstall kept has no manifest: Full Fat's own text in it must not make it an old setup.sh folder
+    build(tmp_path, p)
+    build(tmp_path, p, careful=True)
+    (tmp_path / ".full-fat.json").unlink()
+    assert not workspace.made_by_setup_sh(tmp_path)
+    assert workspace.has_other_files(tmp_path)
+    for rel in (".codex/config.toml", ".claude/commands/annotate.md"):
+        (tmp_path / rel).write_text((tmp_path / rel).read_text() + "mine\n")
+    res = build(tmp_path, p)
+    assert sorted(Path(x).name.split(".old-")[0] for x in res.kept_old) == ["annotate.md", "config.toml"]
+
+
+def test_annotate_from_the_old_setup_counts_only_in_its_folder(tmp_path, p):
+    (tmp_path / ".claude" / "commands").mkdir(parents=True)
+    (tmp_path / ".claude/commands/annotate.md").write_text("---\ndescription: Annotate a JASP analysis in x\n---\n")
+    res = build(tmp_path, p)  # no AGENTS.md or Codex file of setup.sh's: the file is yours
+    assert [Path(x).name.split(".old-")[0] for x in res.kept_old] == ["annotate.md"]
 
 
 @pytest.mark.skipif(__import__("os").name == "nt", reason="symlinks need extra rights on Windows")

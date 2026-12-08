@@ -96,11 +96,19 @@ DEFAULT_TOOLS = [t for t in ALL_TOOLS if t not in ASKING_TOOLS]
 # Claude Code tools the JASP assistant has no use for. JASP's own assistant has none of them.
 BLOCKED_CLAUDE_TOOLS = ["Bash", "PowerShell", "Edit", "Write", "NotebookEdit"]
 MANIFEST = ".full-fat.json"
-MARKERS = {  # how to recognise a file written by an older Full Fat (before .full-fat.json existed)
-    "AGENTS.md": "# JASP workspace",  # setup.sh's heading: do not rename, it only matches those old files
-    ".codex/config.toml": "# Full Fat",
-    ".claude/commands/annotate.md": "description: Annotate a JASP analysis",
+# How to recognise a folder the old setup.sh made (before .full-fat.json existed): how its files started. Never
+# text a newer Full Fat writes: a folder that uninstall kept (you had changed Full Fat's files there) has no
+# manifest either, and the files in it are yours.
+MARKERS = {
+    "AGENTS.md": "# JASP workspace\n",  # setup.sh's heading; Full Fat's AGENTS.md starts "# Full Fat"
+    # setup.sh's first line; Full Fat's goes on with " The Codex side of the" on the same line
+    ".codex/config.toml": "# Full Fat: Codex settings for this folder (used once you trust the folder).\n",
 }
+# What setup.sh wrote. Its /annotate command starts as Full Fat's still does, so it counts only in a folder that
+# MARKERS recognise.
+SETUP_SH_FILES = {**MARKERS, ".claude/commands/annotate.md": "---\ndescription: Annotate a JASP analysis",
+                  "CLAUDE.md": None, ".mcp.json": None, ".claude/settings.json": None,
+                  "jasp/system-prompt.md": None, "jasp/annotate-prompt.md": None, "jasp/source.txt": None}
 
 
 def template(name: str) -> str:
@@ -552,6 +560,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
         manifest = {}
     old_hashes = manifest.get("files") if isinstance(manifest.get("files"), dict) else {}
     new_hashes: dict[str, str] = {}
+    setup_sh = not manifest and made_by_setup_sh(folder)  # before anything is written
 
     def write_text(rel: str, content: str) -> None:
         path = folder / rel
@@ -563,7 +572,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
                 new_hashes[rel] = sha(content)
                 return
             ours = (old_hashes.get(rel) == sha(cur)) or (
-                rel not in old_hashes and rel in MARKERS and MARKERS[rel] in cur[:400])
+                setup_sh and isinstance(SETUP_SH_FILES.get(rel), str) and cur.startswith(SETUP_SH_FILES[rel]))
             if not ours:
                 old = _old_path(path, stamp)
                 shutil.copy2(path, old)
@@ -720,15 +729,12 @@ def read_manifest(folder: Path) -> dict:
         return {}
 
 
-def made_by_full_fat(folder: Path) -> bool:
-    """The folder has Full Fat's manifest, or a file the old setup.sh wrote (MARKERS)."""
-    folder = Path(folder)
-    if os.path.lexists(folder / MANIFEST):
-        return True
+def made_by_setup_sh(folder: Path) -> bool:
+    """A file in the folder starts as the old setup.sh wrote it (MARKERS)."""
     for rel, mark in MARKERS.items():
         try:
-            with open(folder / rel, encoding="utf-8", errors="replace") as f:
-                if mark in f.read(400):
+            with open(Path(folder) / rel, encoding="utf-8", errors="replace", newline="") as f:
+                if f.read(len(mark)) == mark:
                     return True
         except OSError:
             pass
@@ -739,12 +745,26 @@ def made_by_full_fat(folder: Path) -> bool:
 SYSTEM_FILES = {".DS_Store", "desktop.ini", "Thumbs.db"}
 
 
+def _setup_sh_file(rel: str) -> bool:
+    return rel in SETUP_SH_FILES or (rel.startswith("jasp/personas/") and rel.endswith(".md")
+                                     and rel.count("/") == 2)
+
+
 def has_other_files(folder: Path) -> bool:
-    """An existing folder with something in it that Full Fat did not make."""
+    """An existing folder with something in it that Full Fat did not make: a folder without Full Fat's manifest
+    has anything else in it, and a folder from the old setup.sh has anything setup.sh did not write."""
     folder = Path(folder)
     try:
-        return (folder.is_dir() and any(p.name not in SYSTEM_FILES for p in folder.iterdir())
-                and not made_by_full_fat(folder))
+        if not folder.is_dir() or os.path.lexists(folder / MANIFEST):
+            return False
+        if not made_by_setup_sh(folder):
+            return any(p.name not in SYSTEM_FILES for p in folder.iterdir())
+        for root, dirs, names in os.walk(folder):
+            for n in names + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
+                rel = Path(root, n).relative_to(folder).as_posix()
+                if n not in SYSTEM_FILES and not _setup_sh_file(rel):
+                    return True
+        return False
     except OSError:
         return False
 

@@ -38,7 +38,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   deletes listed files it no longer writes (a dropped persona, `/annotate`) only while their bytes still
   match, and says so; a changed one drops out of the manifest with a line saying it is the user's now.
   Folders made by the old
-  `setup.sh` (no manifest) are recognised by `workspace.MARKERS`. Uninstall touches only a folder with a
+  `setup.sh` (no manifest) are recognised by `workspace.MARKERS`: how setup.sh's `AGENTS.md` or Codex file
+  started, never text a newer Full Fat writes (a folder uninstall kept has no manifest either, and its files are
+  the user's). Only in such a folder does a file that starts as setup.sh's (`SETUP_SH_FILES`) count as Full
+  Fat's and get replaced without a copy. Uninstall touches only a folder with a
   manifest, deletes only listed files whose hash still matches, then the folders it made if they are empty.
   A `.DS_Store`, `desktop.ini` or `Thumbs.db` counts as nobody's only when it is a regular file (not a link)
   directly in the chat folder, in its `plots` folder or in a folder holding Full Fat's own files: there it is
@@ -56,9 +59,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   rerun writes the record.
   Setup refuses a chat folder that is the home folder or above it, or is, holds or lies inside the folder of
   Codex's or Claude Code's own settings (`cli.settings_folder_problem`: their settings there would apply
-  everywhere). An existing folder with other files and no manifest or `MARKERS` file
-  (`workspace.has_other_files`; `.DS_Store`, `desktop.ini` and `Thumbs.db` don't count) is used only after a
-  yes, never with `--yes`. The chat folder's path is `cli.chat_path`: resolved (links followed, as Codex's
+  everywhere). An existing folder with other files and no manifest
+  (`workspace.has_other_files`; `.DS_Store`, `desktop.ini` and `Thumbs.db` don't count, and in a setup.sh
+  folder neither do the files setup.sh wrote) is used only after a yes, never with `--yes`. The chat folder's path is `cli.chat_path`: resolved (links followed, as Codex's
   working folder is) on Linux and macOS; on Windows only `abspath` + `normpath`, because `resolve()` turns a
   mapped drive into a UNC path and a subst drive into its real folder (what Codex uses there is not checked).
   Questions that delete or install take closed input as No (`ui.yes_no(on_eof=False)`).

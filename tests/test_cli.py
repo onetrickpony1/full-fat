@@ -195,13 +195,55 @@ def test_setup_uses_a_folder_holding_only_system_files_without_asking(env):
     assert cli.main(setup_args(tmp_path, conf)) == 0
 
 
-def test_setup_uses_a_folder_from_the_old_setup_without_asking(env):
+SETUP_SH_CODEX = "# Full Fat: Codex settings for this folder (used once you trust the folder).\nmodel = \"x\"\n"
+
+
+def test_setup_uses_a_folder_from_the_old_setup_without_asking(env, capsys):
     tmp_path, conf = env
     ws = tmp_path / "ws"
-    ws.mkdir()
+    (ws / ".codex").mkdir(parents=True)
+    (ws / "jasp" / "personas").mkdir(parents=True)
     (ws / "AGENTS.md").write_text("# JASP workspace\nold\n")
-    (ws / "notes.txt").write_text("mine")
+    (ws / ".codex" / "config.toml").write_text(SETUP_SH_CODEX)
+    (ws / "jasp" / "personas" / "alfred.md").write_text("Persona: Alfred\n")
+    (ws / "jasp" / "source.txt").write_text("Downloaded\n")
+    (ws / "CLAUDE.md").write_text("@AGENTS.md\n")
     assert cli.main(setup_args(tmp_path, conf)) == 0
+    assert "already has files" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("marker", ["AGENTS.md", ".codex/config.toml"])
+def test_setup_asks_about_a_folder_from_the_old_setup_that_has_other_files(env, capsys, marker):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    (ws / ".codex").mkdir(parents=True)
+    (ws / marker).write_text("# JASP workspace\nold\n" if marker == "AGENTS.md" else SETUP_SH_CODEX)
+    (ws / "notes.txt").write_text("mine")
+    assert cli.main(setup_args(tmp_path, conf)) == 1
+    assert "already has files that Full Fat did not make" in " ".join(capsys.readouterr().out.split())
+    assert sorted(p.name for p in ws.rglob("*") if p.is_file()) == sorted([Path(marker).name, "notes.txt"])
+
+
+def test_setup_after_uninstall_keeps_the_files_you_changed(env, monkeypatch, capsys):
+    # uninstall keeps Full Fat's files you changed and drops its record: they are yours, not an old setup's
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    cx, ann = ws / ".codex" / "config.toml", ws / ".claude" / "commands" / "annotate.md"
+    cx.write_text(cx.read_text() + 'model = "o3"\n')
+    ann.write_text(ann.read_text() + "My extra rule.\n")
+    mine_cx, mine_ann = cx.read_text(), ann.read_text()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert cx.read_text() == mine_cx and not (ws / ".full-fat.json").exists()
+    assert cli.main(setup_args(tmp_path, conf)) == 1  # --yes: not a folder of Full Fat's any more
+    assert "already has files that Full Fat did not make" in " ".join(capsys.readouterr().out.split())
+    assert cx.read_text() == mine_cx and ann.read_text() == mine_ann
+    (ws / "data.csv").write_text("1\n")
+    assert cli.main(setup_args(tmp_path, conf)) == 1
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
+    assert [p.read_text() for p in cx.parent.glob("config.toml.old-*")] == [mine_cx]
+    assert [p.read_text() for p in ann.parent.glob("annotate.md.old-*")] == [mine_ann]
+    assert (ws / "data.csv").read_text() == "1\n"
 
 
 def test_too_old(env, capsys):

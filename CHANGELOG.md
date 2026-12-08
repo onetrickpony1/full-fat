@@ -33,6 +33,12 @@
   you set earlier". Only a version you type, or one saved as typed, is kept as typed now. An old version that is
   still needed stays saved under its old key, so setup, doctor and launch keep working and it drops away once JASP
   passes it.
+- **Setup after an uninstall no longer overwrites files you changed.** Uninstall keeps Full Fat's files that
+  you changed, and a later setup took the folder for one made by Full Fat's old setup script: the Codex settings
+  file and `/annotate` still carry text that script's files had. So setup used the folder without asking (also
+  with `--yes`, next to your own files) and replaced both files without a copy. Only the old script's own text
+  counts now, so setup asks first (with `--yes` it stops) and keeps your changed files as `.old-<date>` copies.
+  A folder from the old script that has other files in it is asked about too.
 - **A Microsoft Store or standalone JASP on Windows is now taken for the version it really is.** JASP's package
   number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
   showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
