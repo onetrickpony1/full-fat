@@ -63,6 +63,11 @@
   Full Fat switched the connection on in the Store JASP's settings but opened the other JASP, which then started
   without it, so the first chat waited and failed. Full Fat now switches the setting of the JASP it opens, and
   only that one. When it cannot find the newer JASP's program, it opens the Store JASP and uses its settings.
+- **The installers find uv where you told uv to go, and stop with a clear message when a step fails.** With
+  `UV_INSTALL_DIR` (or `XDG_BIN_HOME`) set, the installers looked for uv only in `.local\bin` and said it
+  could not be found. They now look where uv's own installer puts it. On Windows a failed uv install or a failed
+  `uv tool dir` ended in a confusing "missing" message, and the installer left its settings and helper commands
+  in your PowerShell window. Each step is now checked, and nothing stays behind in your window.
 
 ## 0.1.0 - 2026-11-23
 

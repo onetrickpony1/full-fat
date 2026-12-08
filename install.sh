@@ -20,30 +20,42 @@ fail() { printf '\nFull Fat installer: %s\n' "$*" >&2; exit 1; }
 say "Installing Full Fat"
 
 # 1. uv
+# Where uv's own installer puts uv, in its order: UV_INSTALL_DIR, CARGO_DIST_FORCE_INSTALL_DIR,
+# UV_UNMANAGED_INSTALL (each as given, or its bin folder when it is Cargo's home), then XDG_BIN_HOME,
+# XDG_DATA_HOME/../bin and ~/.local/bin; ~/.cargo/bin for older uv installers
+find_uv() {
+    for c in "${UV_INSTALL_DIR:-}" "${CARGO_DIST_FORCE_INSTALL_DIR:-}" "${UV_UNMANAGED_INSTALL:-}"; do
+        [ -n "$c" ] || continue
+        [ -x "$c/uv" ] && printf '%s\n' "$c/uv" && return 0
+        [ -x "$c/bin/uv" ] && printf '%s\n' "$c/bin/uv" && return 0
+    done
+    for c in ${XDG_BIN_HOME:+"$XDG_BIN_HOME/uv"} ${XDG_DATA_HOME:+"$XDG_DATA_HOME/../bin/uv"} \
+             "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
+        [ -x "$c" ] && printf '%s\n' "$c" && return 0
+    done
+    return 1
+}
 if command -v uv >/dev/null 2>&1; then
     UV="$(command -v uv)"
-elif [ -x "$HOME/.local/bin/uv" ]; then
-    UV="$HOME/.local/bin/uv"
+elif UV="$(find_uv)"; then
+    :
 else
     say "Installing uv (a Python manager, from astral.sh)"
     if command -v curl >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh | sh
+        curl -LsSf https://astral.sh/uv/install.sh | sh || fail "could not install uv (see above)"
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO- https://astral.sh/uv/install.sh | sh
+        wget -qO- https://astral.sh/uv/install.sh | sh || fail "could not install uv (see above)"
     else
         fail "needs curl or wget to download uv"
     fi
-    for c in "$HOME/.local/bin/uv" "${XDG_BIN_HOME:-$HOME/.local/bin}/uv" "$HOME/.cargo/bin/uv"; do
-        [ -x "$c" ] && UV="$c" && break
-    done
-    [ -n "${UV:-}" ] || fail "uv was installed but can't be found; open a new terminal and run this again"
+    UV="$(find_uv)" || fail "uv was installed but can't be found; open a new terminal and run this again"
 fi
 
 # 2. Full Fat (+ Python if needed)
 say "Installing Full Fat (Python $PYTHON is downloaded if needed)"
 "$UV" tool install --force --python "$PYTHON" "$SOURCE" || fail "installing Full Fat failed (see above)"
 "$UV" tool update-shell >/dev/null 2>&1 || true
-BIN="$("$UV" tool dir --bin)"
+BIN="$("$UV" tool dir --bin)" || fail "uv could not say where it installed Full Fat (see above)"
 FF="$BIN/full-fat"
 [ -x "$FF" ] || fail "Full Fat was installed but $FF is missing"
 say "Installed: $("$FF" --version)"
