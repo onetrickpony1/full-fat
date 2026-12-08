@@ -8,6 +8,9 @@
   `QT_TRANSLATE_NOOP("context", "text")` (the context) instead of the text, and crashed on a lone surrogate
   escape such as `\uD800`. It now joins spliced lines, reads the text, combines surrogate pairs into one
   character and replaces a lone one with a replacement character. JASP's current prompts read the same as before.
+- **The Linux test with a stand-in JASP no longer fails on Ubuntu.** The stand-in was a copy of `sleep`, which
+  some systems build as one program that quits at once when it has another name. It is now a copy of Python, and
+  the test says so clearly if the stand-in has died.
 - **The JASP tools no longer vanish from the chat just after an analysis runs.** While JASP was busy, its
   connector took a busy answer for a closed JASP and dropped all its tools for a few seconds. Full Fat now uses
   the JASP team's fix for this (jasp-mcp pull request #2). Run setup again (or the install line) to get it.

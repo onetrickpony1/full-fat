@@ -58,9 +58,11 @@ def test_other_program_with_the_variable(tmp_path, monkeypatch, on_linux):
 
 
 def _wait_named(p, name="JASP"):
+    """Wait until the process shows under `name`, and fail clearly if it died on the way."""
     for _ in range(100):
         try:
             if Path(f"/proc/{p.pid}/comm").read_text().strip() == name:
+                assert p.poll() is None, "stand-in exited at once"
                 return
         except OSError:
             pass
@@ -68,23 +70,52 @@ def _wait_named(p, name="JASP"):
     raise AssertionError("stand-in did not start")
 
 
+def make_stand_in(tmp_path, program=None):
+    """A file named JASP that sleeps. A copy of the Python interpreter, because it ignores its own name
+    (`sleep` can be a multi-call binary that exits at once when it is not called sleep)."""
+    standin = tmp_path / "JASP"
+    shutil.copy2(program or os.path.realpath(sys.executable), standin)
+    return standin
+
+
+def stand_in_env(env):
+    """The copy is not in its install folder, so tell it where Python's own files are."""
+    return dict(env, PYTHONHOME=sys.base_prefix)
+
+
+SLEEP = ["-c", "import time; time.sleep(30)"]
+
+
+@linux
+def test_multi_call_stand_in_is_caught(tmp_path):
+    """A stand-in that exits at once (like a multi-call coreutils sleep named JASP) fails with a clear message."""
+    sh = shutil.which("true")
+    if not sh:
+        pytest.skip("no true program")
+    standin = make_stand_in(tmp_path, sh)
+    p = subprocess.Popen([str(standin)])
+    try:
+        time.sleep(0.3)  # it has exited by now and is a zombie: its name still reads JASP
+        with pytest.raises(AssertionError, match="exited at once"):
+            _wait_named(p)
+    finally:
+        p.kill()
+        p.wait()
+
+
 @linux
 def test_stand_in_processes(tmp_path):
-    """A real stand-in: a copy of sleep named JASP, with and without APPCHECK_SESSION."""
+    """A real stand-in: a copy of Python named JASP, with and without APPCHECK_SESSION."""
     if jasp.running():
         pytest.skip("a JASP is open on this computer")
-    sleep = shutil.which("sleep")
-    if not sleep:
-        pytest.skip("no sleep program")
-    standin = tmp_path / "JASP"
-    shutil.copy2(sleep, standin)
+    standin = make_stand_in(tmp_path)
     env = {k: v for k, v in os.environ.items() if k != "APPCHECK_SESSION"}
 
-    tagged = subprocess.Popen([str(standin), "30"], env=dict(env, APPCHECK_SESSION=str(tmp_path / "session")))
+    tagged = subprocess.Popen([str(standin), *SLEEP], env=stand_in_env(dict(env, APPCHECK_SESSION=str(tmp_path / "session"))))
     try:
         _wait_named(tagged)
         assert not jasp.running()
-        user = subprocess.Popen([str(standin), "30"], env=env)
+        user = subprocess.Popen([str(standin), *SLEEP], env=stand_in_env(env))
         try:
             _wait_named(user)
             assert jasp.running()
