@@ -12,6 +12,9 @@
   hand" line) when `curl` is missing.
 
 ### Fixes
+- **Adding ChatGPT after a Claude-only setup now defaults to the ChatGPT app.** A Claude-only setup saved the
+  Terminal as ChatGPT's place, so with the app installed, setup later suggested (and with `--yes` used) the Terminal.
+  Setup now saves a place for ChatGPT only when one was chosen.
 - **Uninstall no longer keeps a chat folder that holds only a system file.** A `.DS_Store`, `desktop.ini` or
   `Thumbs.db` (Finder and Explorer write them when you open a folder) counted as "your own files" and kept the
   folder. Uninstall now ignores them, removes them when nothing else is left, and then removes the folder.

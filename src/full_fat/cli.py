@@ -498,7 +498,7 @@ def cmd_setup(a, ui: UI) -> int:
                 "apps": keys, "persona": persona, "careful": careful,
                 "launchers": launchers + old_launchers, "settings_file": a.settings_file,
                 "jasp_version_set": None if (a.jasp_version or "").lower() == AUTO else a.jasp_version or None,
-                "jasp_version": None, "chatgpt_in": place or "terminal", "claude_in": claude_in})
+                "jasp_version": None, "chatgpt_in": place, "claude_in": claude_in})
 
     if not exes:
         ui.heading("Not finished")

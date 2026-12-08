@@ -1469,3 +1469,12 @@ def test_uninstall_keeps_system_files_next_to_the_users_own(env):
     (ws / ".DS_Store").write_bytes(b"\0")
     assert cli.main(["uninstall", "--yes"]) == 0
     assert sorted(x.name for x in ws.iterdir()) == [".DS_Store", "notes.txt"]
+
+
+def test_adding_chatgpt_after_claude_only_defaults_to_the_app(env, monkeypatch):
+    tmp_path, conf = env
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    assert state.load().get("chatgpt_in") is None  # nobody chose a place for ChatGPT
+    monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
+    assert cli.main(app_setup_args(tmp_path, conf)) == 0
+    assert state.load()["chatgpt_in"] == "app"
