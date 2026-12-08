@@ -30,7 +30,8 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   real file, keep its permissions and its line endings (`apps.write_keep`, `jasp._atomic_write`). Removing the
   trust block is refused when keys follow it in its table.
 - **Codex trust**: only append a `[projects."<chat folder>"]` table to `~/.codex/config.toml` when there is no
-  entry for that folder, the file parses and the new text parses too. Never touch other entries. Uninstall
+  entry for that folder, the file is UTF-8 and parses, `projects` is a table of tables and the new text parses
+  too. Any other shape is left untouched (`skipped`, with a plain message), never a crash. Never touch other entries. Uninstall
   removes exactly the block Full Fat appended (state key `codex_trust_added`). Claude Code has no supported trust
   setting, so don't edit `~/.claude.json`.
 - **The chat folder's name has a space** (`Full Fat`). Quote it in every script and command, and wrap paths in

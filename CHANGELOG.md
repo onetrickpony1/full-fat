@@ -14,6 +14,10 @@
 - **The Linux test with a stand-in JASP no longer fails on Ubuntu.** The stand-in was a copy of `sleep`, which
   some systems build as one program that quits at once when it has another name. It is now a copy of Python, and
   the test says so clearly if the stand-in has died.
+- **Setup no longer crashes on an unusual Codex settings file.** If Codex's settings file listed its projects in
+  a form Full Fat doesn't expect, or wasn't plain UTF-8 text, setup stopped with a traceback. Full Fat now
+  leaves that file untouched, says so in plain words and tells you to answer yes when Codex asks about the
+  folder.
 - **The JASP tools no longer vanish from the chat just after an analysis runs.** While JASP was busy, its
   connector took a busy answer for a closed JASP and dropped all its tools for a few seconds. Full Fat now uses
   the JASP team's fix for this (jasp-mcp pull request #2). Run setup again (or the install line) to get it.

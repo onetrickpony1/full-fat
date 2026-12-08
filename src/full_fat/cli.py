@@ -275,6 +275,9 @@ def cmd_setup(a, ui: UI) -> int:
             ui.ok("Codex trusts the chat folder, so it uses the folder's settings.")
         elif r == "already":
             ui.ok("Codex already trusts the chat folder.")
+        elif r == "skipped":
+            ui.say("  Full Fat could not safely change Codex's settings file, so it left it alone.")
+            ui.say("  When Codex asks whether you trust this folder, choose yes.")
         else:
             ui.say("  When Codex asks whether you trust this folder, choose yes.")
 

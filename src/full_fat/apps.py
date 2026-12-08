@@ -157,15 +157,22 @@ def _toml_key(path: str) -> str:
 
 
 def codex_trust_state(config_text: str, folder: str) -> str | None:
-    """'trusted', 'untrusted', None (no entry), or 'unreadable' (the file doesn't parse)."""
+    """'trusted', 'untrusted', None (no entry), or 'unreadable' (the file doesn't parse, or its `projects`
+    entry has a shape Full Fat won't add to)."""
     try:
         data = tomllib.loads(config_text)
     except tomllib.TOMLDecodeError:
         return "unreadable"
-    projects = data.get("projects") or {}
+    projects = data.get("projects")
+    if projects is None:
+        return None
+    if not isinstance(projects, dict):  # [[projects]], projects = "x": Full Fat can't tell where an entry goes
+        return "unreadable"
     want = os.path.normcase(os.path.normpath(folder))
     for k, v in projects.items():
-        if os.path.normcase(os.path.normpath(k)) == want and isinstance(v, dict):
+        if os.path.normcase(os.path.normpath(k)) == want:
+            if not isinstance(v, dict):
+                return "unreadable"
             return str(v.get("trust_level") or "") or None
     return None
 
@@ -188,9 +195,14 @@ def codex_trust_text(config_text: str, folder: str) -> str | None:
 
 
 def trust_codex_folder(folder: Path) -> str:
-    """Mark the folder as trusted for Codex. Returns 'added', 'already', 'untrusted' or 'skipped'."""
+    """Mark the folder as trusted for Codex. Returns 'added', 'already', 'untrusted' or 'skipped'.
+
+    'skipped' means the file is left untouched: it can't be read, or can't safely take a new entry."""
     cfg = codex_home() / "config.toml"
-    text = read_keep(cfg) if cfg.is_file() else ""
+    try:
+        text = read_keep(cfg) if cfg.is_file() else ""
+    except (OSError, UnicodeDecodeError):
+        return "skipped"
     state = codex_trust_state(text, str(folder))
     if state == "trusted":
         return "already"
@@ -223,7 +235,10 @@ def untrust_codex_folder(folder: str) -> str:
     cfg = codex_home() / "config.toml"
     if not cfg.is_file():
         return "absent"
-    text = read_keep(cfg)
+    try:
+        text = read_keep(cfg)
+    except (OSError, UnicodeDecodeError):
+        return "left"
     nl = _newline(text)
     block = trust_block(folder, nl)
     if block not in text:

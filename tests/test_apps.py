@@ -306,3 +306,43 @@ def test_other_codex_errors_are_not_blamed_on_the_settings(tmp_path, code, messa
 
 def test_no_codex_is_no_problem(tmp_path):
     assert apps.codex_folder_problem(str(tmp_path / "missing"), tmp_path) is None
+
+
+@pytest.mark.parametrize("text", [
+    '[[projects]]\nname = "x"\n',
+    'projects = "x"\n',
+    'projects = ["a", "b"]\n',
+    'projects = { "/other" = { trust_level = "trusted" } }\n',
+    '[projects]\n"/other" = "trusted"\n"{folder}" = "trusted"\n',
+    '[projects]\n"{folder}" = ["x"]\n',
+])
+def test_trust_odd_shapes_leave_file_alone(tmp_path, monkeypatch, text):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    folder = tmp_path / "Full Fat"
+    text = text.replace("{folder}", str(folder))
+    (tmp_path / "config.toml").write_text(text)
+    assert apps.trust_codex_folder(folder) == "skipped"
+    assert (tmp_path / "config.toml").read_text() == text
+    assert not (tmp_path / "config.toml.before-full-fat").exists()
+    assert apps.untrust_codex_folder(str(folder)) in ("left", "absent")
+    assert (tmp_path / "config.toml").read_text() == text
+
+
+def test_trust_not_utf8_leaves_file_alone(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_bytes(b'# caf\xe9\n[projects."/o"]\ntrust_level = "trusted"\n')
+    assert apps.trust_codex_folder(tmp_path / "Full Fat") == "skipped"
+    assert apps.untrust_codex_folder(str(tmp_path / "Full Fat")) == "left"
+    assert b"\xe9" in (tmp_path / "config.toml").read_bytes()
+
+
+def test_trust_dotted_keys_are_kept_and_parsed(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    text = 'projects."/other".trust_level = "trusted"\n'
+    (tmp_path / "config.toml").write_text(text)
+    assert apps.trust_codex_folder(tmp_path / "Full Fat") == "added"
+    new = (tmp_path / "config.toml").read_text()
+    assert new.startswith(text)
+    data = tomllib.loads(new)
+    assert data["projects"]["/other"]["trust_level"] == "trusted"
+    assert data["projects"][str(tmp_path / "Full Fat")]["trust_level"] == "trusted"
