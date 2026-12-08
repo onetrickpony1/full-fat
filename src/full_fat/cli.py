@@ -1113,11 +1113,14 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
             text = p.read_text(encoding="utf-8", errors="replace")
             (ours if workspace.sha(text) == digest else changed).append(p)
     listed = {folder / rel for rel in files} | {folder / workspace.MANIFEST} | set(plots.copies(folder))
-    other = 0
+    other, system = 0, []
     for root, dirs, names in os.walk(folder):
         for n in names + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
             if Path(root, n) not in listed:
-                other += 1
+                if n in workspace.SYSTEM_FILES:  # Finder's and Explorer's own files are nobody's
+                    system.append(Path(root, n))
+                else:
+                    other += 1
     other += len(changed) + sum(1 for u in rest.values() if not u.delete)
     if other:
         ui.say(f"  The chat folder also has {other} other file(s), folder link(s) or changed file(s). They are kept.")
@@ -1135,13 +1138,15 @@ def remove_chat_folder(folder: Path, ui: UI) -> bool:
             workspace.write_json(p, left)
         except OSError:
             pass
-    for p in ours + [folder / workspace.MANIFEST]:
+    if other:
+        system = []  # they stay with the user's files
+    for p in ours + [folder / workspace.MANIFEST] + system:
         try:
             p.unlink()
         except OSError:
             pass
     # then the folders Full Fat made for its files, deepest first, if they are empty now
-    made = {q for p in ours for q in p.parents if q == folder or folder in q.parents}
+    made = {q for p in ours + system for q in p.parents if q == folder or folder in q.parents}
     for d in sorted(made, key=lambda q: len(q.parts), reverse=True):
         try:
             if not d.is_symlink() and not any(d.iterdir()):

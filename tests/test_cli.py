@@ -1447,3 +1447,25 @@ def test_a_typed_version_is_still_saved_as_typed(env):
     tmp_path, conf = env
     assert cli.main(setup_args(tmp_path, conf)) == 0
     assert state.load()["jasp_version_set"] == "0.98.1"
+
+
+def test_uninstall_ignores_system_files_and_removes_the_folder(env, capsys):
+    tmp_path, conf = env
+    cli.main(setup_args(tmp_path, conf))
+    ws = tmp_path / "ws"
+    (ws / ".DS_Store").write_bytes(b"\0")
+    (ws / "plots").mkdir(exist_ok=True)
+    (ws / "plots" / "Thumbs.db").write_bytes(b"\0")
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert "other file" not in capsys.readouterr().out
+    assert not ws.exists()
+
+
+def test_uninstall_keeps_system_files_next_to_the_users_own(env):
+    tmp_path, conf = env
+    cli.main(setup_args(tmp_path, conf))
+    ws = tmp_path / "ws"
+    (ws / "notes.txt").write_text("mine")
+    (ws / ".DS_Store").write_bytes(b"\0")
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert sorted(x.name for x in ws.iterdir()) == [".DS_Store", "notes.txt"]

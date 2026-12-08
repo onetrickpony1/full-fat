@@ -12,6 +12,9 @@
   hand" line) when `curl` is missing.
 
 ### Fixes
+- **Uninstall no longer keeps a chat folder that holds only a system file.** A `.DS_Store`, `desktop.ini` or
+  `Thumbs.db` (Finder and Explorer write them when you open a folder) counted as "your own files" and kept the
+  folder. Uninstall now ignores them, removes them when nothing else is left, and then removes the folder.
 - **An old saved JASP version no longer turns into one you set.** A version saved by Full Fat 0.1.0 and used
   because the JASP found was too old was then saved as typed, so it stuck after JASP was updated and setup said
   "as you set earlier". Only a version you type, or one saved as typed, is kept as typed now.
