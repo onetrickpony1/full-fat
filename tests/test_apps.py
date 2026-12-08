@@ -656,3 +656,78 @@ def test_codex_settings_mistake(tmp_path, monkeypatch):
     assert apps.codex_settings_mistake() == "line 2"
     cfg.write_bytes(b'model = "\xff"\n')
     assert apps.codex_settings_mistake() == "it is not plain text (UTF-8)"
+
+
+# ---------------------------------------------------------------------------- npm's .cmd shims on Windows
+
+NEW_SHIM = ('@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\n'
+            'IF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n'
+            '  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & '
+            '"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n')
+OLD_SHIM = ('@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n'
+            ') ELSE (\r\n  @SETLOCAL\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n'
+            '  node  "%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n)')
+
+
+def npm_folder(tmp_path, shim_text, script_parts):
+    npm = tmp_path / "npm"
+    script = npm.joinpath(*script_parts)
+    script.parent.mkdir(parents=True)
+    script.write_text("// stand-in")
+    shim = npm / "claude.cmd"
+    shim.write_bytes(shim_text.encode())
+    return npm, shim, script
+
+
+@pytest.mark.parametrize("text,parts", [
+    (NEW_SHIM, ("node_modules", "@anthropic-ai", "claude-code", "cli.js")),
+    (OLD_SHIM, ("node_modules", "@openai", "codex", "bin", "codex.js")),
+])
+def test_an_npm_shim_is_started_through_node_itself(tmp_path, monkeypatch, text, parts):
+    npm, shim, script = npm_folder(tmp_path, text, parts)
+    node = tmp_path / "nodejs" / "node.exe"
+    node.parent.mkdir()
+    node.write_text("")
+    monkeypatch.setattr(apps.shutil, "which", lambda name: str(node) if name == "node" else None)
+    assert apps.npm_shim_target(shim) == [str(node), str(script)]
+    (npm / "node.exe").write_text("")  # Node next to the shim comes first, as in the shim
+    assert apps.npm_shim_target(shim) == [str(npm / "node.exe"), str(script)]
+
+
+def test_an_npm_shim_of_a_program_starts_the_program(tmp_path):
+    text = NEW_SHIM.replace('"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
+                            '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*')
+    npm, shim, program = npm_folder(tmp_path, text, ("node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"))
+    assert apps.npm_shim_target(shim) == [str(program)]
+
+
+@pytest.mark.parametrize("text", [
+    NEW_SHIM.replace('"%_prog%"  "%dp0%', '"%_prog%" --max-old-space-size=4096 "%dp0%'),  # options for Node
+    '@echo off\r\nif "%~1"=="auth" exit /b 0\r\necho %* >> log.txt\r\n',  # not a shim (CI's stand-in apps)
+    "",
+])
+def test_anything_else_keeps_the_cmd(tmp_path, monkeypatch, text):
+    npm, shim, script = npm_folder(tmp_path, text, ("node_modules", "@anthropic-ai", "claude-code", "cli.js"))
+    (npm / "node.exe").write_text("")
+    assert apps.npm_shim_target(shim) is None
+
+
+def test_a_shim_whose_script_or_node_is_missing_keeps_the_cmd(tmp_path, monkeypatch):
+    npm, shim, script = npm_folder(tmp_path, NEW_SHIM, ("node_modules", "@anthropic-ai", "claude-code", "cli.js"))
+    monkeypatch.setattr(apps.shutil, "which", lambda name: None)
+    assert apps.npm_shim_target(shim) is None  # no Node anywhere
+    monkeypatch.setattr(apps.shutil, "which", lambda name: str(tmp_path / "node.cmd"))
+    assert apps.npm_shim_target(shim) is None  # Node through another batch file: no gain
+    (npm / "node.exe").write_text("")
+    script.unlink()
+    assert apps.npm_shim_target(shim) is None
+
+
+def test_the_chat_starts_without_the_shim_only_on_windows(tmp_path, monkeypatch):
+    npm, shim, script = npm_folder(tmp_path, NEW_SHIM, ("node_modules", "@anthropic-ai", "claude-code", "cli.js"))
+    (npm / "node.exe").write_text("")
+    monkeypatch.setattr(apps, "WINDOWS", True)
+    assert apps.launch_command(apps.CLAUDE, str(shim), "hi", tmp_path)[:2] == [str(npm / "node.exe"), str(script)]
+    assert apps.launch_command(apps.CLAUDE, str(shim), "hi", tmp_path)[-1] == "hi"
+    monkeypatch.setattr(apps, "WINDOWS", False)
+    assert apps.launch_command(apps.CLAUDE, str(shim), "hi", tmp_path)[0] == str(shim)

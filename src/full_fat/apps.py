@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -526,6 +527,52 @@ def _toml_keys(paths: list[Path], user: Path | None = None) -> set[str]:
 IGNORED_DEFAULT_MODELS = ("default", "inherit", "opusplan", "haiku")
 
 
+WINDOWS = os.name == "nt"
+
+# The last line of an npm command shim (github.com/npm/cmd-shim, lib/index.js) that runs a script with Node:
+#   newer cmd-shim:       ... & "%_prog%"  "%dp0%\node_modules\...\cli.js" %*
+#   older:                "%~dp0\node.exe"  "%~dp0\node_modules\...\cli.js" %*   (and node  "%~dp0\..." %*)
+# and one that runs a program directly: "%dp0%\node_modules\...\x.exe"   %*
+# Anything else in between (options for Node from the script's first line) doesn't match, and the shim is kept.
+NPM_SHIM_NODE = re.compile(r'(?:"%_prog%"|"%~dp0\\node\.exe"|\bnode)\s+"(?:%dp0%|%~dp0)\\(?P<target>[^"%*]+)"\s+%\*$')
+NPM_SHIM_EXE = re.compile(r'(?:^|&\s*)"(?:%dp0%|%~dp0)\\(?P<target>[^"%*]+\.exe)"\s+%\*$', re.IGNORECASE)
+
+
+def npm_shim_target(shim: str | Path) -> list[str] | None:
+    """What an npm .cmd shim (npm's claude.cmd or codex.cmd on Windows) runs: Node and the script, or the
+    program, so Full Fat can start that itself. A .cmd runs through cmd.exe, which asks "Terminate batch job
+    (Y/N)?" after a Ctrl+C and is the process Full Fat would wait for. None when the file is not a shim of a
+    form Full Fat knows, or what it runs isn't there: then the .cmd is used as it is."""
+    shim = Path(shim)
+    if shim.suffix.lower() != ".cmd":
+        return None
+    try:
+        lines = shim.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None
+    for line in reversed(lines):
+        line = line.strip()
+        m = NPM_SHIM_NODE.search(line)
+        if m:
+            script = shim.parent.joinpath(*m["target"].split("\\"))
+            node = shim.parent / "node.exe"
+            node_path = str(node) if node.is_file() else shutil.which("node")
+            if script.is_file() and node_path and node_path.lower().endswith(".exe"):
+                return [node_path, str(script)]
+            return None
+        m = NPM_SHIM_EXE.search(line)
+        if m:
+            program = shim.parent.joinpath(*m["target"].split("\\"))
+            return [str(program)] if program.is_file() else None
+    return None
+
+
+def chat_program(exe: str) -> list[str]:
+    """How to start the chat app: on Windows an npm shim is unwrapped (npm_shim_target), so no cmd.exe sits
+    between the window and the chat, and the process Full Fat waits for is the chat app itself."""
+    return (npm_shim_target(exe) if WINDOWS else None) or [exe]
+
+
 def launch_command(app: App, exe: str, intro: str, folder: Path | None = None,
                    remote_name: str | None = None) -> list[str]:
     """The chat app's command. It starts on the top model at high effort, unless the user already chose the
@@ -537,7 +584,7 @@ def launch_command(app: App, exe: str, intro: str, folder: Path | None = None,
     (learn.chatgpt.com/docs/config-file/config-basic): command-line options win over every settings file.
     remote_name (Claude Code only): also open the chat on claude.ai/code under that name (Remote Control)."""
     folder = Path(folder) if folder else Path.cwd()
-    cmd = [exe]
+    cmd = chat_program(exe)
     if app.key == "claude":
         chose_model, chose_effort = claude_choices(folder)
         if not chose_model:
