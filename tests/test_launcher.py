@@ -1,10 +1,15 @@
+import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
+import time
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
+from e2e_check_launcher import desktop_exec_args
 from full_fat import launcher
 
 
@@ -269,3 +274,69 @@ def test_mac_leaves_the_users_own_command_file(tmp_path, monkeypatch):
     assert theirs.read_text() == "#!/bin/sh\necho mine\n" and made == [tmp_path / "Full Fat 2.command"]
     if os.name != "nt":
         assert made[0].stat().st_mode & stat.S_IXUSR
+
+
+# ---------------------------------------------------------------------------- odd folder names in a desktop entry
+
+ODD_NAMES = ["Full Fat", "Bob's Full Fat", 'a "q" b', "cost $5 x", "tick`x` y", "100% Full Fat", "back\\slash x",
+             "tab\there", " leading space", "Ħarsa ta' Rużann ü (日本)", "all % \" $ ` \\ \\s \\\\ ; & | * ? # ~"]
+
+
+def entry_values(text: str) -> dict[str, str]:
+    return dict(x.split("=", 1) for x in text.splitlines() if "=" in x)
+
+
+def _unescape(v: str) -> str:
+    out, i = [], 0
+    esc = {"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
+    while i < len(v):
+        if v[i] == "\\" and v[i + 1:i + 2] in esc:
+            out.append(esc[v[i + 1]])
+            i += 2
+        else:
+            out.append(v[i])
+            i += 1
+    return "".join(out)
+
+
+@pytest.mark.parametrize("name", ODD_NAMES)
+def test_desktop_entry_follows_the_specification(name):
+    folder = PurePosixPath("/home/u") / name
+    cmd = ["/home/u/my bin/full-fat"]
+    v = entry_values(launcher.linux_entry(cmd, folder, icon=f"/home/u/{name}/full-fat.png"))
+    assert desktop_exec_args(v["Exec"]) == cmd + ["launch", "--dir", str(folder)]
+    assert _unescape(v["Path"]) == str(folder)
+    assert _unescape(v["Icon"]) == f"/home/u/{name}/full-fat.png"
+
+
+@pytest.mark.skipif(not shutil.which("desktop-file-validate"), reason="needs desktop-file-validate")
+def test_desktop_entry_passes_desktop_file_validate(tmp_path):
+    for i, name in enumerate(ODD_NAMES):
+        f = tmp_path / f"full-fat-{i}.desktop"
+        f.write_text(launcher.linux_entry(["/home/u/my bin/full-fat"], PurePosixPath("/home/u") / name,
+                                          icon=f"/home/u/{name}/full-fat.png"), encoding="utf-8")
+        r = subprocess.run(["desktop-file-validate", str(f)], capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0 and "error" not in r.stdout.lower(), (name, r.stdout + r.stderr)
+
+
+@pytest.mark.skipif(sys.platform in ("win32", "darwin") or not shutil.which("gio"), reason="needs Linux and gio")
+@pytest.mark.parametrize("name", ODD_NAMES)
+def test_desktop_entry_starts_in_the_folder_with_glib(tmp_path, name):
+    folder = tmp_path / name
+    folder.mkdir()
+    record = tmp_path / "record.py"
+    seen = tmp_path / "seen.json"
+    record.write_text("import json, os, sys\n"
+                      "open(sys.argv[1] + '.tmp', 'w').write(json.dumps([os.getcwd()] + sys.argv[2:]))\n"
+                      "os.replace(sys.argv[1] + '.tmp', sys.argv[1])\n")
+    entry = tmp_path / "full-fat-check.desktop"
+    text = launcher.linux_entry([sys.executable, str(record), str(seen)], folder)
+    entry.write_text(text.replace("Terminal=true", "Terminal=false"), encoding="utf-8")  # no terminal window
+    r = subprocess.run(["gio", "launch", str(entry)], capture_output=True, text=True, timeout=30,
+                       stdin=subprocess.DEVNULL)
+    assert r.returncode == 0, r.stderr
+    for _ in range(100):  # gio starts the program and returns at once
+        if seen.exists():
+            break
+        time.sleep(0.1)
+    assert json.loads(seen.read_text()) == [str(folder), "launch", "--dir", str(folder)]

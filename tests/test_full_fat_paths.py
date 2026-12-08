@@ -1,7 +1,6 @@
 """The default chat folder and the icon have a space in their name: check every place that could split it."""
 import json
 import os
-import shlex
 import subprocess
 import sys
 import tomllib
@@ -10,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from conftest import make_fetcher
+from e2e_check_launcher import desktop_exec_args
 from full_fat import apps, cli, jasp, launcher, prompts, state, workspace
 from full_fat.ui import UI, keep
 
@@ -122,7 +122,7 @@ def test_launcher_really_passes_the_spaced_folder(tmp_path, monkeypatch):
     if made.suffix == ".lnk":  # Windows: the shortcut opens the script in Full Fat's own folder
         made = launcher.create(folder, desktop=here)[1]
     if made.suffix == ".desktop":
-        cmd = shlex.split(next(x[5:] for x in made.read_text().splitlines() if x.startswith("Exec=")))
+        cmd = desktop_exec_args(next(x[5:] for x in made.read_text().splitlines() if x.startswith("Exec=")))
         assert f"\nPath={folder}\n" in made.read_text()
     else:
         cmd = [str(made)]

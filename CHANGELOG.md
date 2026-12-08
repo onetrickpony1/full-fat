@@ -81,6 +81,9 @@
 - **Uninstall removes every carton picture setup put in place (Linux).** When one icon size could not be
   written (for example because another program's `full-fat.png` was already there), the sizes written before
   it were not recorded, so uninstall left them behind. Setup now records each picture as soon as it is written.
+- **The Linux icon works for chat folders with unusual names.** With `"`, `$` or a backtick in the folder's
+  name, the desktop refused to open the icon. With `%` it opened the wrong folder, and with a backslash the
+  chat could not start in the folder. The icon now follows the desktop entry rules for every name.
 
 ## 0.1.0 - 2026-11-23
 

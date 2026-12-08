@@ -115,22 +115,39 @@ def windows_script(cmd: list[str], folder: Path) -> str:
             "if errorlevel 1 (pause) else if not errorlevel 0 pause\r\n")
 
 
+# The Desktop Entry Specification 1.5 (specifications.freedesktop.org/desktop-entry-spec), "The Exec key": an
+# argument with one of these characters goes in double quotes, and inside them " ` $ and \ get a backslash.
+EXEC_RESERVED = frozenset(' \t\n"\'\\><~|&;$*?#()`')
+
+
+def _desktop_string(s: str) -> str:
+    r"""A string value as a desktop entry stores it ("Possible value types"): a backslash, newline, tab and return
+    become \\ \n \t \r, and a leading space \s, because readers drop spaces after the equals sign."""
+    s = s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+    return "\\s" + s[1:] if s.startswith(" ") else s
+
+
 def _desktop_quote(s: str) -> str:
-    if any(c in s for c in ' \t"\'\\$`'):
-        return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`") + '"'
-    return s
+    if s and not any(c in EXEC_RESERVED for c in s):
+        return s
+    return '"' + "".join("\\" + c if c in '"`$\\' else c for c in s) + '"'
+
+
+def desktop_exec(args: list[str]) -> str:
+    """The value of Exec=: each argument quoted, then the whole line escaped as a string, then % doubled (a
+    single % starts a field code such as %f)."""
+    return _desktop_string(" ".join(_desktop_quote(c) for c in args)).replace("%", "%%")
 
 
 def linux_entry(cmd: list[str], folder: Path, icon: str = LINUX_ICON) -> str:
-    exec_line = " ".join(_desktop_quote(c) for c in cmd + ["launch", "--dir", str(folder)])
     return ("[Desktop Entry]\n"
             "Type=Application\n"
             f"Name={NAME}\n"
             "Comment=Chat about what is open in JASP (Full Fat)\n"
-            f"Exec={exec_line}\n"
-            f"Path={folder}\n"
+            f"Exec={desktop_exec(cmd + ['launch', '--dir', str(folder)])}\n"
+            f"Path={_desktop_string(str(folder))}\n"
             "Terminal=true\n"
-            f"Icon={icon}\n"
+            f"Icon={_desktop_string(icon)}\n"
             "Categories=Education;Science;\n")
 
 

@@ -26,6 +26,65 @@ from pathlib import Path
 INTRO = "Give a short introduction."
 
 
+def desktop_exec_args(value: str) -> list[str]:
+    r"""Split an Exec= value as the Desktop Entry Specification says: the string escapes (\s \n \t \r \\),
+    then %% for a percent sign, then arguments in double quotes with \" \` \$ \\ inside. Anything the
+    specification doesn't allow raises ValueError, so a broken entry fails here and not only in a file manager."""
+    escapes = {"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
+    out, i = [], 0
+    while i < len(value):
+        if value[i] == "\\":  # GLib refuses the whole file for any other escape, such as \" or \$
+            if value[i + 1:i + 2] not in escapes:
+                raise ValueError(f"unknown escape {value[i:i + 2]!r} in {value!r}")
+            out.append(escapes[value[i + 1]])
+            i += 2
+        else:
+            out.append(value[i])
+            i += 1
+    s = "".join(out)
+    args: list[str] = []
+    cur: list[str] = []
+    quoted = started = False
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if c == "%":
+            if s[i + 1:i + 2] != "%":
+                raise ValueError(f"field code {s[i:i + 2]!r} in {value!r}")
+            cur.append("%")
+            started = True
+            i += 2
+            continue
+        if quoted and c == "\\":
+            if s[i + 1:i + 2] not in ('"', "`", "$", "\\"):
+                raise ValueError(f"stray backslash in {value!r}")
+            cur.append(s[i + 1])
+            i += 2
+            continue
+        if quoted:
+            if c == '"':
+                quoted = False
+            else:
+                cur.append(c)
+        elif c == '"':
+            quoted = started = True
+        elif c == " ":
+            if started:
+                args.append("".join(cur))
+                cur, started = [], False
+        elif c in '\t\n\'\\><~|&;$*?#()`':
+            raise ValueError(f"unquoted {c!r} in {value!r}")
+        else:
+            cur.append(c)
+            started = True
+        i += 1
+    if quoted:
+        raise ValueError(f"unclosed quote in {value!r}")
+    if started:
+        args.append("".join(cur))
+    return args
+
+
 class FakeJasp(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -115,7 +174,7 @@ def main() -> int:
     linux = a.launcher.suffix == ".desktop"
     if linux:
         entry = a.launcher.read_text()
-        cmd = shlex.split(next(x[5:] for x in entry.splitlines() if x.startswith("Exec=")))
+        cmd = desktop_exec_args(next(x[5:] for x in entry.splitlines() if x.startswith("Exec=")))
     elif a.launcher.suffix.lower() == ".lnk":  # Windows shortcut: run what it points at
         cmd = [shortcut_target(a.launcher)]
         print(f"shortcut points at [{cmd[0]}]", flush=True)
