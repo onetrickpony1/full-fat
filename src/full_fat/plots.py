@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import time
 from pathlib import Path
 
@@ -33,7 +34,7 @@ LOCK_WAIT = 2.0  # seconds to wait for another chat's index write
 LOCK_STALE = 30.0  # seconds: a lock this old was left by a chat that stopped while writing
 SAVE_TRIES = 3  # index writes that fail in a row before the copier reports a problem
 SAVE_PROBLEM = ("Full Fat could not update its list of the plot pictures it copied into the plots folder "
-                "of the chat folder. The pictures are there, but `full-fat uninstall` may leave some of them "
+                "of the chat folder. The pictures are there, but full-fat uninstall may leave some of them "
                 "behind. Check that the disk is not full and that nothing else uses that folder.")
 
 
@@ -74,57 +75,125 @@ class Copier:
         self.failed = 0  # index writes that failed in a row
         self.problem: str | None = None  # set once when the index keeps failing to save
 
-    def _refresh(self) -> None:
-        """The index as it is on disk now (another chat may have changed it), with this copier's changes."""
-        index = self._load()
-        for rel, sha in self.changes.items():
+    def _refresh(self, strict: bool = False) -> None:
+        """The index as it is on disk now (another chat may have changed it), with this copier's changes. An
+        index that can't be read just now (on Windows a read can meet another chat's os.replace) keeps the
+        last one read, or with strict raises OSError, so a save never drops other chats' entries."""
+        disk = self._read()
+        if disk is None:
+            if strict:
+                raise OSError("the plot list can't be read just now")
+            disk = dict(self.index)
+        for rel, sha in list(self.changes.items()):
+            if rel in disk and disk[rel] != sha and self._matches(rel, disk[rel]):
+                del self.changes[rel]  # another chat copied this plot since: its entry is the newer one
+                continue
             if sha is None:
-                index.pop(rel, None)
+                disk.pop(rel, None)
             else:
-                index[rel] = sha
-        self.index = index
+                disk[rel] = sha
+        self.index = disk
 
-    def _load(self) -> dict[str, str]:
+    def _matches(self, rel: str, sha: str) -> bool:
+        p = self.dest / rel
+        try:
+            return not p.is_symlink() and p.is_file() and _sha(p.read_bytes()) == sha
+        except OSError:
+            return False
+
+    def _read(self) -> dict[str, str] | None:
+        """The index on disk: {} when there is none or it is not a list of copies, None when it can't be read."""
         try:
             data = json.loads((self.dest / INDEX).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            return {}
+        except OSError:
+            return None
+        except ValueError:
             return {}
         return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)} \
             if isinstance(data, dict) else {}
 
-    def _lock(self) -> Path:
-        """Take the index lock: a new file, never through a link. Raises OSError when another chat holds it."""
+    def _load(self) -> dict[str, str]:
+        return self._read() or {}
+
+    def _lock(self) -> str:
+        """Take the index lock: a new file, never through a link, holding a token only this copier knows.
+        Returns the token. Raises OSError when another chat holds the lock."""
         lock = self.dest / LOCK
+        token = f"{os.getpid()} {secrets.token_hex(8)}"
         end = time.monotonic() + LOCK_WAIT
         while True:
             try:
-                os.close(os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644))
-                return lock
+                fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(token)
+                return token
             except FileExistsError:
-                try:
-                    if time.time() - lock.lstat().st_mtime > LOCK_STALE:
-                        lock.unlink()
-                        continue
-                except FileNotFoundError:
+                if self._clear_stale(lock):
                     continue
                 if time.monotonic() > end:
                     raise
                 time.sleep(0.02)
 
-    def _save(self) -> None:
-        """Write this copier's changes into the index on disk, keeping the entries other chats wrote."""
-        lock = self._lock()
+    @staticmethod
+    def _clear_stale(path: Path) -> bool:
+        """Delete path when it is a file left by a chat that stopped while writing (older than LOCK_STALE).
+        The file is first renamed to a name of its own, so two chats can't both clear it; if what was renamed
+        is not the stale file that was checked (another chat took the lock in between), it is put back."""
         try:
-            self._refresh()
-            tmp = self.dest / (INDEX + ".tmp")
-            _write_new(tmp, (json.dumps(self.index, indent=1, sort_keys=True) + "\n").encode("utf-8"))
-            os.replace(tmp, self.dest / INDEX)
+            st = path.lstat()
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        if path.is_symlink() or not path.is_file() or time.time() - st.st_mtime <= LOCK_STALE:
+            return False
+        aside = path.with_name(f"{path.name}.{secrets.token_hex(8)}.stale")
+        try:
+            os.rename(path, aside)
+        except FileNotFoundError:
+            return True  # another chat cleared it
+        except OSError:
+            return False
+        try:
+            now = aside.lstat()
+            if (now.st_ino, now.st_mtime_ns) != (st.st_ino, st.st_mtime_ns):
+                try:
+                    os.link(aside, path)  # someone's live lock: put it back unless a new one is there
+                except OSError:
+                    pass
+            aside.unlink()
+        except OSError:
+            pass
+        return True
+
+    def _unlock(self, token: str) -> None:
+        lock = self.dest / LOCK
+        try:
+            if not lock.is_symlink() and lock.read_text(encoding="utf-8") == token:
+                lock.unlink()
+        except OSError:
+            pass
+
+    def _save(self, drop_empty: bool = False) -> None:
+        """Write this copier's changes into the index on disk, keeping the entries other chats wrote. With
+        drop_empty, an index left empty is deleted."""
+        token = self._lock()
+        try:
+            self._refresh(strict=True)
+            if drop_empty and not self.index:
+                try:
+                    (self.dest / INDEX).unlink()
+                except FileNotFoundError:
+                    pass
+            else:
+                tmp = self.dest / (INDEX + ".tmp")
+                _write_new(tmp, (json.dumps(self.index, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+                os.replace(tmp, self.dest / INDEX)
             self.changes.clear()
         finally:
-            try:
-                lock.unlink()
-            except OSError:
-                pass
+            self._unlock(token)
 
     def _try_save(self) -> None:
         """Save the index; on failure keep the changes for the next sync, and report it once if it keeps
@@ -223,13 +292,12 @@ class Copier:
             if not p.exists():
                 del self.index[rel]
                 self.changes[rel] = None
-        if self.index:
-            self._save()
-        else:
-            try:
-                (self.dest / INDEX).unlink()
-            except OSError:
-                pass
+        try:
+            self._save(drop_empty=True)
+        except OSError:
+            pass  # another chat holds the list: uninstall goes on
+        for name in (LOCK, INDEX + ".tmp"):  # left by a chat that stopped while writing the list
+            self._clear_stale(self.dest / name)
         for d in sorted((x for x in self.dest.rglob("*") if x.is_dir() and not x.is_symlink()),
                         key=lambda x: len(x.parts), reverse=True) + [self.dest]:
             try:
@@ -244,7 +312,21 @@ def copies(folder: Path) -> list[Path]:
     c = Copier([], folder)
     if c.dest.is_symlink() or not (c.dest / INDEX).is_file():
         return []
-    return [c.dest / rel for rel in c.index if c._ours(rel)] + [c.dest / INDEX]
+    return [c.dest / rel for rel in c.index if c._ours(rel)] + [c.dest / INDEX] + leftovers(c.dest)
+
+
+def leftovers(dest: Path) -> list[Path]:
+    """Files a chat that stopped while writing the list left behind: the lock and the half-written list,
+    once they are older than LOCK_STALE."""
+    out = []
+    for name in (LOCK, INDEX + ".tmp"):
+        p = dest / name
+        try:
+            if not p.is_symlink() and p.is_file() and time.time() - p.lstat().st_mtime > LOCK_STALE:
+                out.append(p)
+        except OSError:
+            continue
+    return out
 
 
 def clear(folder: Path) -> int:

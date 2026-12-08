@@ -104,8 +104,9 @@ def watch(pid: int, folder: Path, plot_dirs: list[Path], since: float, still_run
           clock=time.monotonic, sleep=time.sleep, state: dict | None = None) -> str | None:
     """Open the chat in the browser once Claude Code has it, and copy JASP's plots into the folder, until the
     chat ends. Returns the link it opened, if any. state, when given, is kept up to date while the chat runs:
-    "opening" is the link being handed to the system, "opened" the link once the system took it, and
-    "problem" a plain message when the plot copies can't be listed."""
+    "opening" is the link being handed to the system, "answered" is set once the system took or refused it,
+    "opened" is the link once the system took it, and "problem" a plain message when the plot copies can't
+    be listed."""
     state = {} if state is None else state
     still_running = still_running or (lambda: alive(pid))
     open_link = open_link or apps.open_link
@@ -116,8 +117,11 @@ def watch(pid: int, folder: Path, plot_dirs: list[Path], since: float, still_run
             url = session_url(pid, since)
             if url:
                 state["opening"] = url  # tried once: a link the system refused is not tried again
-                if open_link(url):
-                    state["opened"] = url
+                try:
+                    if open_link(url):
+                        state["opened"] = url
+                finally:
+                    state["answered"] = True  # the system took the link or refused it
         try:
             copier.sync()
         finally:
@@ -183,7 +187,7 @@ class Helper(threading.Thread):
         still being handed to the system when the wait runs out counts as opened: the system has it."""
         self.stop.set()
         self.join(timeout)
-        if self.opened is None and self.is_alive():
+        if self.opened is None and self.is_alive() and not self.state.get("answered"):
             return self.state.get("opening")
         return self.opened
 

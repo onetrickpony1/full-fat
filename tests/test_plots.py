@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -240,3 +241,85 @@ def test_the_browser_link_opens_even_when_the_index_cannot_be_written(tmp_path, 
     assert remote.watch(1, folder, [temp], 0, still_running=running, open_link=lambda u: opened.append(u) or True,
                         sleep=lambda s: None, state=state) == "https://claude.ai/code/session_01GJRQ6enC4B5E8duDNG3uJ2"
     assert opened and "could not update its list" in state["problem"]
+
+
+def test_uninstall_goes_on_while_another_chat_holds_the_list(tmp_path, monkeypatch):
+    temp, folder = jasp_temp(tmp_path)
+    monkeypatch.setattr(plots, "LOCK_WAIT", 0.05)
+    plots.Copier([temp], folder).sync()
+    (folder / "plots" / "resources" / "3" / "_5.png").write_bytes(PNG + b"yours")  # changed: stays listed
+    (folder / "plots" / plots.LOCK).write_text("another chat")  # that chat is writing the list right now
+    assert plots.clear(folder) == 0  # no error
+    assert (folder / "plots" / plots.LOCK).read_text() == "another chat"
+
+
+def test_uninstall_clears_what_a_stopped_chat_left_while_writing_the_list(env):
+    from full_fat import cli  # noqa: PLC0415
+    from test_cli import setup_args  # noqa: PLC0415
+    tmp_path, conf = env
+    cli.main(setup_args(tmp_path, conf))
+    temp, _ = jasp_temp(tmp_path / "j")
+    folder = tmp_path / "ws"
+    plots.Copier([temp], folder).sync()
+    for name in (plots.LOCK, plots.INDEX + ".tmp"):  # the chat stopped halfway through a write, long ago
+        (folder / "plots" / name).write_text("left over")
+        os.utime(folder / "plots" / name, (1, 1))
+    assert set(plots.leftovers(folder / "plots")) <= set(plots.copies(folder))  # not counted as your files
+    assert len(plots.copies(folder)) == 4
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not folder.exists()
+
+
+def test_a_recent_lock_is_not_counted_as_left_over(tmp_path):
+    temp, folder = jasp_temp(tmp_path)
+    plots.Copier([temp], folder).sync()
+    (folder / "plots" / plots.LOCK).write_text("busy")
+    assert plots.leftovers(folder / "plots") == []
+
+
+def test_only_one_chat_clears_a_stale_lock_and_nobody_removes_anothers_lock(tmp_path):
+    temp, folder = jasp_temp(tmp_path)
+    (folder / "plots").mkdir()
+    lock = folder / "plots" / plots.LOCK
+    lock.write_text("crashed")
+    os.utime(lock, (1, 1))
+    a, b = plots.Copier([], folder), plots.Copier([], folder)
+    old = lock.lstat()
+    token = a._lock()  # A clears the stale lock and takes it
+    assert lock.read_text() == token
+    # B looked at the stale lock just before and now tries to clear it: A's live lock must survive
+    os.utime(lock, ns=(old.st_mtime_ns, old.st_mtime_ns))  # even if it looks just as old
+    real_lstat = Path.lstat
+    calls = []
+
+    def first_old(self):
+        calls.append(1)
+        return old if len(calls) == 1 else real_lstat(self)
+    import unittest.mock  # noqa: PLC0415
+    with unittest.mock.patch.object(Path, "lstat", first_old):
+        b._clear_stale(lock)
+    assert lock.read_text() == token  # put back
+    b._unlock("not B's token")
+    assert lock.read_text() == token  # B never deletes a lock it does not hold
+    a._unlock(token)
+    assert not lock.exists()
+    assert [p.name for p in (folder / "plots").iterdir()] == []  # no renamed files left
+
+
+def test_a_pending_entry_does_not_bring_back_an_older_copy(tmp_path):
+    temp, folder = jasp_temp(tmp_path)
+    a = plots.Copier([temp], folder)
+    (folder / "plots").mkdir()
+    (folder / "plots" / (plots.INDEX + ".tmp")).mkdir()
+    a.sync()  # A copied, but its list write failed
+    (folder / "plots" / (plots.INDEX + ".tmp")).rmdir()
+    (folder / "plots" / "resources" / "3" / "_5.png").unlink()  # the copy went missing
+    (temp / "resources" / "3" / "_5.png").write_bytes(PNG + b"new")
+    os.utime(temp / "resources" / "3" / "_5.png", ns=(1, 1))
+    b = plots.Copier([temp], folder)
+    assert b.sync() == ["resources/3/_5.png"]  # B makes it again from the newer plot and lists it
+    newer = json.loads((folder / "plots" / plots.INDEX).read_text())
+    a.seen.clear()
+    a.sources = []
+    a.sync()  # A's list write now works: it must not write its older entry over B's
+    assert json.loads((folder / "plots" / plots.INDEX).read_text()) == newer

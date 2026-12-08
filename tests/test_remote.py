@@ -376,3 +376,35 @@ def test_a_plot_list_problem_is_told_after_the_chat(launch, monkeypatch, capsys)
     monkeypatch.setattr(remote, "start_thread", start)
     assert cli.main(["launch", "--yes"]) == 0
     assert "could not update its list" in " ".join(capsys.readouterr().out.split())
+
+
+def test_finish_does_not_count_a_refused_link_while_the_helper_is_slow_to_stop(tmp_path, monkeypatch):
+    import threading  # noqa: PLC0415
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
+
+    class Running:
+        pid = 4323
+
+        def poll(self):
+            return None
+    write_session(tmp_path / "cfg", 4323, bridgeSessionId="session_01GJRQ6enC4B5E8duDNG3uJ2")
+    refused_once, release = threading.Event(), threading.Event()
+
+    def refuse(url):
+        refused_once.set()
+        return False
+    monkeypatch.setattr(apps, "open_link", refuse)
+    real_sync = remote.plots.Copier.sync
+
+    def slow_sync(self):  # the last copy of the plots takes a while
+        if refused_once.is_set():
+            release.wait(10)
+        return real_sync(self)
+    monkeypatch.setattr(remote.plots.Copier, "sync", slow_sync)
+    h = remote.start_thread(Running(), tmp_path, [])
+    assert refused_once.wait(10)
+    try:
+        assert h.finish(timeout=0.1) is None
+    finally:
+        release.set()
+        h.join(10)

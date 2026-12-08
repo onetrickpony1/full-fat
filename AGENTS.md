@@ -190,9 +190,16 @@ What CI proves, and only this:
   becomes `plots/4/resources/1/x.png`). `plots/.full-fat-plots.json` lists them with hashes. Never a symlink,
   never over a file Full Fat didn't copy, never through a linked subfolder or temp file. A chat start never deletes copies (an earlier or running chat may link to them); uninstall deletes the unchanged ones. A copy that is gone is made again (the copier checks the copy, not only what it saw).
   Two chats may copy at once: each sync re-reads the index, and each save takes `plots/.full-fat-plots.json.lock`
-  (a new file, `O_EXCL`, cleared after 30 s), re-reads the index and writes back only that copier's changes,
-  so neither chat drops the other's entries. A failed index write keeps the changes for the next sync; after
-  three in a row `Copier.problem` holds a plain message that `cli.run_chat` shows after the chat. Checked
+  (a new file, `O_EXCL`, holding a pid + random token), re-reads the index and writes back only that copier's
+  changes, so neither chat drops the other's entries. A pending change is dropped when the index has another
+  hash for that path and the copy on disk matches it (another chat copied it since). The lock is removed only
+  by the copier whose token it holds. A lock older than 30 s (a chat stopped while writing) is renamed to a
+  name of its own before it is deleted, and put back if it turns out to be a live one, so two chats can't both
+  clear it. A failed index write keeps the changes for the next sync; after three in a row `Copier.problem`
+  holds a plain message that `cli.run_chat` shows after the chat. On Windows a read of the index can meet
+  another chat's `os.replace` and fail: sync then keeps the last index it read and a save waits, so it heals
+  on the next sync. Uninstall goes on when another chat holds the lock (the index stays as it is), and it
+  deletes a lock or `.json.tmp` older than 30 s; `plots.copies` counts those as Full Fat's, not yours. Checked
   in claude.ai/code on 2026-11-23: a link to a real file in the folder opens (relative or absolute path); JASP's
   own path shows "Couldn't load this file"; a symlink in the folder does nothing, and Read asks for it as
   outside the folder. So copy, don't link, and don't widen Claude's write access. `templates/environment.md`
