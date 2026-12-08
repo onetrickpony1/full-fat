@@ -22,7 +22,8 @@ Project-specific rules. General repo rules are in the owner's conventions file.
 - **Never wipe user files.** A rerun merges `.mcp.json` and `.claude/settings.json`, and keeps an edited text file
   as `<name>.old-<date>` (a free name: `-2`, `-3` within one second). Setup never writes through a link: a linked
   file or folder on the way to a file it writes is renamed to such a name (`workspace._no_links`), so a
-  `CLAUDE.md` linked to `AGENTS.md` or a shared `.claude` stays as it is. `.full-fat.json` holds the hashes of what Full Fat wrote. A rerun keeps listing
+  `CLAUDE.md` linked to `AGENTS.md` or a shared `.claude` stays as it is (a Windows junction counts as a link).
+  `.full-fat.json` holds the hashes of what Full Fat wrote. A rerun keeps listing
   `CLAUDE.md` while its hash matches (a copy equal to the template only in a 0.1.0 folder: manifest without
   `merged` and without `CLAUDE.md`; never on a first setup, where an `@AGENTS.md` file is the user's). It
   deletes listed files it no longer writes (a dropped persona, `/annotate`) only while their bytes still
@@ -44,7 +45,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   Setup refuses a chat folder that is the home folder or above it, or is, holds or lies inside the folder of
   Codex's or Claude Code's own settings (`cli.settings_folder_problem`: their settings there would apply
   everywhere). An existing folder with other files and no manifest or `MARKERS` file
-  (`workspace.has_other_files`) is used only after a yes, never with `--yes`.
+  (`workspace.has_other_files`; `.DS_Store`, `desktop.ini` and `Thumbs.db` don't count) is used only after a
+  yes, never with `--yes`. The chat folder's path is `cli.chat_path`: resolved (links followed, as Codex's
+  working folder is) on Linux and macOS; on Windows only `abspath` + `normpath`, because `resolve()` turns a
+  mapped drive into a UNC path and a subst drive into its real folder (what Codex uses there is not checked).
   Questions that delete or install take closed input as No (`ui.yes_no(on_eof=False)`).
 - **Nothing is installed without a yes.** `--yes` and the installer's no-terminal fallback never install Claude
   Code or Codex; `--install-apps` is the explicit switch. Setup exits 1 (not "Done") when no chat app is ready.

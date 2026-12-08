@@ -185,6 +185,15 @@ def test_setup_asks_before_using_a_folder_with_other_files(env, monkeypatch, ans
     assert cli.main(setup_args(tmp_path, conf)) == 0  # Full Fat's folder now: no question
 
 
+def test_setup_uses_a_folder_holding_only_system_files_without_asking(env):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    for name in (".DS_Store", "desktop.ini", "Thumbs.db"):
+        (ws / name).write_bytes(b"\0")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+
+
 def test_setup_uses_a_folder_from_the_old_setup_without_asking(env):
     tmp_path, conf = env
     ws = tmp_path / "ws"
@@ -672,11 +681,13 @@ def test_setup_never_writes_through_a_linked_settings_file(env, capsys, monkeypa
     (ws / ".mcp.json").symlink_to(shared)
     assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
     assert shared.read_text() == '{"mcpServers": {"mine": {"command": "x"}}}'
-    assert not (ws / ".mcp.json").is_symlink() and "jasp" in json.loads((ws / ".mcp.json").read_text())["mcpServers"]
+    assert not (ws / ".mcp.json").is_symlink()
+    assert "jasp" in json.loads((ws / ".mcp.json").read_text())["mcpServers"]
     kept = [p for p in ws.iterdir() if p.name.startswith(".mcp.json.old-")]
     assert len(kept) == 1 and kept[0].is_symlink() and kept[0].resolve() == shared
     out = " ".join(capsys.readouterr().out.split())
-    assert f"{ws / '.mcp.json'} was a link, so Full Fat did not write through it. The link is kept as {kept[0]}" in out
+    assert (f"{ws / '.mcp.json'} was a link, so Full Fat did not write through it. The link is kept as "
+            f"{kept[0]}") in out
     # a link the user puts there after setup: uninstall leaves it and says so
     (ws / ".mcp.json").unlink()
     (ws / ".mcp.json").symlink_to(shared)
@@ -809,6 +820,30 @@ def test_uninstall_keeps_the_record_of_a_trust_entry_it_had_to_leave(env, monkey
     assert not (tmp_path / "ws").exists()
     st = state.load()
     assert st["codex_trust_added"] == [str(tmp_path / "ws")] and st["dirs"] == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
+def test_uninstall_asks_once_about_a_folder_an_older_full_fat_recorded_through_a_link(env, capsys):
+    tmp_path, conf = env
+    (tmp_path / "real").mkdir()
+    (tmp_path / "alias").symlink_to(tmp_path / "real", target_is_directory=True)
+    args = setup_args(tmp_path, conf)
+    args[args.index("--dir") + 1] = str(tmp_path / "alias" / "ws")
+    assert cli.main(args) == 0
+    st = state.load()
+    st["dir"] = str(tmp_path / "alias" / "ws")  # as an older Full Fat recorded it: as typed
+    st["dirs"] = [str(tmp_path / "alias" / "ws"), str(tmp_path / "real" / "ws")]
+    state.state_file().write_text(json.dumps(st))
+    asked = []
+
+    def inp(prompt):
+        asked.append(prompt)
+        return "n" if "Delete the files" in prompt else "y"
+    assert cli.cmd_uninstall(cli.parser().parse_args(["uninstall"]), UI(inp=inp)) == 0
+    assert sum("Delete the files" in q for q in asked) == 1
+    assert state.load()["dirs"] == [str(tmp_path / "real" / "ws")]
+    assert cli.main(args) == 0  # setup's own list: the same folder once
+    assert state.load()["dirs"] == [str(tmp_path / "real" / "ws")]
 
 
 def test_uninstall_keeps_a_codex_settings_file_the_user_made(env, monkeypatch):

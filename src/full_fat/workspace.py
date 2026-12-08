@@ -14,7 +14,8 @@ Generated files and what each is for:
 - .full-fat.json: what Full Fat wrote, so a rerun can tell your own changes from its own files.
 
 A rerun never deletes your files. JSON settings are merged. A text file you changed is kept next to the new
-one as <name>.old-<date>. Full Fat never writes through a link: the link is kept under that name instead. Full Fat's own files that a rerun no longer writes (a persona JASP dropped) are
+one as <name>.old-<date>. Full Fat never writes through a link: the link is kept under that name instead.
+Full Fat's own files that a rerun no longer writes (a persona JASP dropped) are
 deleted only while they are exactly as Full Fat wrote them.
 """
 
@@ -487,6 +488,14 @@ def _old_path(path: Path, stamp: str) -> Path:
     return old
 
 
+def _is_junction(path: Path) -> bool:
+    """A Windows directory junction, which works like a link to a folder but is not a symlink (Python 3.12+)."""
+    try:
+        return bool(getattr(path, "is_junction", lambda: False)())
+    except OSError:
+        return False
+
+
 def _no_links(folder: Path, rel: str, stamp: str, result: Result) -> None:
     """Full Fat never writes through a link (a CLAUDE.md linked to AGENTS.md, a .claude folder shared with other
     projects): a link on the way to the file, or at the file itself, is kept under a .old name, so Full Fat
@@ -494,7 +503,7 @@ def _no_links(folder: Path, rel: str, stamp: str, result: Result) -> None:
     path = folder
     for part in Path(rel).parts:
         path = path / part
-        if path.is_symlink():
+        if path.is_symlink() or _is_junction(path):
             old = _old_path(path, stamp)
             os.rename(path, old)
             result.linked.append((str(path), str(old)))
@@ -720,11 +729,16 @@ def made_by_full_fat(folder: Path) -> bool:
     return False
 
 
+# Files the system puts into any folder you open (Finder, Explorer): they don't make a folder someone else's.
+SYSTEM_FILES = {".DS_Store", "desktop.ini", "Thumbs.db"}
+
+
 def has_other_files(folder: Path) -> bool:
     """An existing folder with something in it that Full Fat did not make."""
     folder = Path(folder)
     try:
-        return folder.is_dir() and any(folder.iterdir()) and not made_by_full_fat(folder)
+        return (folder.is_dir() and any(p.name not in SYSTEM_FILES for p in folder.iterdir())
+                and not made_by_full_fat(folder))
     except OSError:
         return False
 

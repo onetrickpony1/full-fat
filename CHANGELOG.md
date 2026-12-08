@@ -27,7 +27,7 @@
 - **Codex trusts the chat folder you meant, also when `--dir` has `..` or goes through a link.** Setup recorded
   and trusted the folder as typed (`a/../real/Full Fat`, or a path through a link such as macOS `/tmp`), while
   Codex sees the real folder, so it could ask to trust the folder again. Setup now records and trusts the real
-  path.
+  path. On Windows it only takes out the `..` (a mapped or subst drive keeps its letter).
 - **Ctrl+C at "Press Enter to close this window" no longer says "Stopped".** After the ChatGPT app opened, closing
   the window that way printed a message suggesting something had gone wrong and exited with an error code. It
   now ends with a clean exit. (Windows may still ask "Terminate batch job (Y/N)?" itself.)

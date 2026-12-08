@@ -343,8 +343,8 @@ def check_folder(folder: Path, ui: UI) -> bool:
                  "files for chats in this folder. A file of yours that Full Fat changes is kept as a copy.")
         if ui.yes:
             ui.problem(about)
-            ui.say("  Full Fat does not use such a folder without asking. Choose a new or empty folder with --dir, "
-                   "or run setup without --yes to be asked.")
+            ui.say("  Full Fat does not use such a folder without asking. Choose a new or empty folder with "
+                   "--dir, or run setup without --yes to be asked.")
             return False
         ui.say(about)
         if not ui.yes_no("Use this folder anyway?", False, on_eof=False):
@@ -583,10 +583,19 @@ BROWSER_UNAVAILABLE = {
 }
 
 
+def chat_path(path) -> Path:
+    """A chat folder path as the system sees it: absolute, no "..", and on Linux and macOS links followed (macOS
+    /tmp is /private/tmp), as Codex's working folder is, which it looks its trust entry up by. On Windows only
+    abspath and normpath: resolve() would turn a mapped drive into a \\server\share path and a subst drive into
+    its real folder, which need not match the path Codex is started in (not checked with a real Codex there)."""
+    path = Path(path).expanduser()
+    if os.name == "nt":
+        return Path(os.path.normpath(os.path.abspath(path)))
+    return path.resolve()
+
+
 def _workspace_from(a, st: dict) -> Path:
-    """The chat folder as the system sees it (no "..", links followed): Codex looks up its trust entry by that
-    path."""
-    return Path(a.dir or st.get("dir") or state.default_workspace()).expanduser().resolve()
+    return chat_path(a.dir or st.get("dir") or state.default_workspace())
 
 
 def connect(j: jasp.Jasp, host: str, port: int, ui: UI, is_running=None, ping=None,
@@ -1002,12 +1011,19 @@ def trusted_folders(st: dict) -> list[str]:
 
 def chat_folders(st: dict) -> list[str]:
     """Every chat folder setup made: the state's "dirs" (Full Fat 0.1.0 kept only "dir"), and the folders it
-    trusted in Codex (recorded before "dirs" was)."""
+    trusted in Codex (recorded before "dirs" was). Each as chat_path gives it, once: an older Full Fat recorded
+    the path as typed, so the same folder may be listed under two names."""
     v = st.get("dirs")
     found = [x for x in v if isinstance(x, str) and x] if isinstance(v, list) else []
     if isinstance(st.get("dir"), str) and st["dir"]:
         found.append(st["dir"])
-    return list(dict.fromkeys(found + trusted_folders(st)))
+    out = []
+    for x in found + trusted_folders(st):
+        try:
+            out.append(str(chat_path(x)))
+        except (OSError, RuntimeError, ValueError):
+            out.append(x)
+    return list(dict.fromkeys(out))
 
 
 def cmd_uninstall(a, ui: UI) -> int:
@@ -1023,7 +1039,7 @@ def cmd_uninstall(a, ui: UI) -> int:
     # the other chat folders setup made (setup moved to another folder since): each is offered too
     for other in chat_folders(st):
         p = Path(other)
-        if p == folder or str(p) == str(folder) or not p.is_dir() or not workspace.read_manifest(p):
+        if p == folder or not p.is_dir() or not workspace.read_manifest(p):
             continue
         ui.say(f"  Full Fat also made the chat folder {keep(p)} earlier.")
         if not remove_chat_folder(p, ui):
