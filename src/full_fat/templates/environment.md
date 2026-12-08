@@ -63,12 +63,12 @@ How this setup differs from the chat inside JASP:
 - When the chat is also open in a web browser (Claude Code at claude.ai/code), the
   browser can only open files inside this folder. While such a chat runs, Full Fat copies
   every plot to the `plots` folder here, at the same path it has below JASP's `temp`
-  folder, session folder included: `.../temp/<session>/resources/3/_1.png` is copied to
-  `plots/<session>/resources/3/_1.png` within a second or two. To show the user a plot,
+  folder, session folder included: `.../temp/<session>/resources/3/_1_t1733690000000.png` is copied to
+  `plots/<session>/resources/3/_1_t1733690000000.png` within a second or two. To show the user a plot,
   read the copy in `plots/` (if it is not there yet, wait a moment and try again), then
   link to it in your answer, for example
-  `![Descriptives plot](plots/4242/resources/3/_1.png)` (use the session number from
-  `jaspResultsRds`), so they can click it to see the plot
+  `![Descriptives plot](plots/4242/resources/3/_1_t1733690000000.png)` (use the session number from
+  `jaspResultsRds` and the exact file name from the plot's `data`), so they can click it to see the plot
   (put a path with spaces in angle brackets: `(<plots/a b.png>)`). Never
   link to a file outside this folder. If there is no copy after a few tries, describe the
   plot and tell the user it is in JASP's results.

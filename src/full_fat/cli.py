@@ -135,7 +135,7 @@ def ensure_app(app: apps.App, ui: UI, may_install: bool, may_sign_in: bool, agre
         ui.say(f"Installing {app.product} with {provider}'s own installer...")
         if not apps.install(app):
             ui.problem(f"{app.product} could not be installed.")
-            ui.say(f"  Install it by hand: {keep(app.install_windows if os.name == 'nt' else app.install_posix)}")
+            ui.say(f"  Install it by hand: {keep(app.install_windows if os.name == 'nt' else apps.posix_line(app))}")
             return None
         exe = apps.find(app)
     ui.ok(f"{app.product} is installed.")

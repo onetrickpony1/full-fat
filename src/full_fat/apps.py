@@ -69,14 +69,23 @@ def find(app: App) -> str | None:
     return next((str(c) for c in app.candidates() if c.is_file()), None)
 
 
+def posix_line(app: App) -> str:
+    """The provider's install line for macOS and Linux: with wget when the computer has wget but no curl."""
+    line = app.install_posix
+    if shutil.which("curl") is None and shutil.which("wget") is not None:
+        line = line.replace("curl -fsSL ", "wget -qO- ", 1)
+    return line
+
+
 def install(app: App) -> bool:
     """Run the provider's official installer in this window."""
     env = dict(os.environ, CODEX_NON_INTERACTIVE="1")
     if os.name == "nt":
         cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", app.install_windows]
     else:
-        shell = "/bin/bash" if "| bash" in app.install_posix else "/bin/sh"
-        cmd = [shell, "-c", app.install_posix]
+        line = posix_line(app)
+        shell = "/bin/bash" if "| bash" in line else "/bin/sh"
+        cmd = [shell, "-c", line]
     try:
         r = subprocess.run(cmd, env=env)
     except OSError:

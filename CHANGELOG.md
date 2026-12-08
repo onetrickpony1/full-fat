@@ -3,11 +3,13 @@
 ## Unreleased
 
 ### Fixes
-- **Closing the window with Ctrl+C after the ChatGPT app opens no longer says "Stopped".** The message suggested
-  that something had gone wrong and that you should start again, and the exit code made Windows add a second
-  "press any key". Ctrl+C, or closed input, at "Press Enter to close this window" now ends quietly.
-- **The Linux install line has an alternative for computers without `curl`.** Debian ships `wget` but not `curl`, so
-  the README's line ended in "command not found". The README now also gives the `wget` line.
+- **Ctrl+C at "Press Enter to close this window" no longer says "Stopped".** After the ChatGPT app opened, closing
+  the window that way printed a message suggesting something had gone wrong and exited with an error code. It
+  now ends with a clean exit. (Windows may still ask "Terminate batch job (Y/N)?" itself.)
+- **Linux computers without `curl` can install Full Fat.** Debian ships `wget` but not `curl`, so the README's line
+  ended in "command not found", and setup then failed to install Claude Code or Codex the same way. The README
+  now also gives a `wget` line, and setup uses `wget` for the chat app's installer (and in its "install it by
+  hand" line) when `curl` is missing.
 - **The assistant now links to plots at the right path.** JASP keeps its plots in a numbered session folder, but
   the instructions left it out, so the assistant's picture links pointed at a file that was not there and it
   often only described the plot. The instructions now give the session folder.

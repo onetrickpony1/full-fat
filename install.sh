@@ -2,6 +2,7 @@
 # Full Fat installer for macOS and Linux. No admin rights needed.
 #
 #   curl -LsSf https://raw.githubusercontent.com/onetrickpony1/full-fat/main/install.sh | sh
+#   (no curl, e.g. Debian: wget -qO- https://raw.githubusercontent.com/onetrickpony1/full-fat/main/install.sh | sh)
 #
 # What it does:
 #   1. installs uv (https://docs.astral.sh/uv/) if missing: it manages Python for Full Fat, and
