@@ -308,12 +308,48 @@ def folder_problem(folder: Path) -> str | None:
     return None
 
 
+def settings_folder_problem(folder: Path) -> str | None:
+    """Full Fat writes Claude Code's and Codex's settings and instructions into the chat folder. In the home
+    folder (or above it), or in the folders that hold their own settings, those would apply everywhere."""
+    home = Path.home().resolve()
+    if folder == home or folder in home.parents:
+        return f"{keep(folder)} is your home folder or holds it."
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser().resolve()
+    for own, sub in ((apps.codex_home().expanduser().resolve(), ".codex"), (claude, ".claude")):
+        if folder == own or own in folder.parents or folder / sub == own:
+            return f"{keep(folder)} holds the settings {'Codex' if sub == '.codex' else 'Claude Code'} uses for " \
+                   "every folder."
+    return None
+
+
 def check_folder(folder: Path, ui: UI) -> bool:
+    """The chat folder is one Full Fat may use. A folder with other files in it only after a yes."""
+    unsafe = settings_folder_problem(folder)
+    if unsafe:
+        ui.problem(unsafe + " Full Fat's settings there would change Claude Code and Codex for all your work, "
+                   "so it does not use it.")
+        ui.say("  Choose another chat folder with --dir, or leave --dir out to use "
+               f"{keep(state.default_workspace())}.")
+        return False
     problem = folder_problem(folder)
     if problem:
         ui.problem(problem)
         ui.say("  Choose another chat folder with --dir and run Full Fat again.")
         return False
+    if workspace.has_other_files(folder):
+        about = (f"{keep(folder)} already has files that Full Fat did not make. Full Fat adds its own there: "
+                 "AGENTS.md and CLAUDE.md (the chat's instructions), .mcp.json, and settings for Claude Code "
+                 "and Codex in .claude and .codex. These settings switch off running programs and changing "
+                 "files for chats in this folder. A file of yours that Full Fat changes is kept as a copy.")
+        if ui.yes:
+            ui.problem(about)
+            ui.say("  Full Fat does not use such a folder without asking. Choose a new or empty folder with --dir, "
+                   "or run setup without --yes to be asked.")
+            return False
+        ui.say(about)
+        if not ui.yes_no("Use this folder anyway?", False, on_eof=False):
+            ui.say("  Choose another chat folder with --dir and run Full Fat again.")
+            return False
     return True
 
 

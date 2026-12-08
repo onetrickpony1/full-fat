@@ -36,6 +36,22 @@ def setup_args(tmp_path, conf, *extra):
             "0.98.1", "--app", "claude", "--no-install-apps", "--no-sign-in", "--no-launcher", *extra]
 
 
+def setup_in_own_folder(monkeypatch, args, answer="y"):
+    """Setup in a folder that already has the user's files: --yes refuses those, so answer the question."""
+    args = [x for x in args if x != "--yes"] + ["--no-start"]
+    asked = []
+
+    def inp(prompt):
+        asked.append(prompt)
+        return answer if "Use this folder anyway" in prompt else ""
+    monkeypatch.setattr(cli, "UI", lambda yes=False: UI(yes=yes, inp=inp))
+    try:
+        return cli.main(args)
+    finally:
+        monkeypatch.setattr(cli, "UI", UI)
+        assert any("Use this folder anyway" in q for q in asked)
+
+
 def store_of(conf):
     return jasp.Store("ini", "JASP", path=conf)
 
@@ -109,6 +125,73 @@ def test_setup_says_plainly_when_it_may_not_write_there(env, capsys, monkeypatch
         assert f"Full Fat could not write the chat folder {ro / 'Full Fat'} (Permission denied)." in out
     finally:
         ro.chmod(0o755)
+
+
+@pytest.mark.parametrize("where", ["home", "above home", "codex home", "above codex home", "claude settings",
+                                   "above claude settings", "inside claude settings"])
+def test_setup_refuses_folders_whose_settings_apply_everywhere(env, monkeypatch, capsys, where):
+    tmp_path, conf = env
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    (home / ".codex" / "config.toml").write_text('model = "mine"\n')
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex" / ".codex"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude" / ".claude"))
+    folder = {"home": home, "above home": tmp_path, "codex home": tmp_path / "codex" / ".codex",
+              "above codex home": tmp_path / "codex", "claude settings": tmp_path / "claude" / ".claude",
+              "above claude settings": tmp_path / "claude",
+              "inside claude settings": tmp_path / "claude" / ".claude" / "projects"}[where]
+    before = sorted(p for p in tmp_path.rglob("*") if "ff-config" not in p.parts)
+    args = setup_args(tmp_path, conf)
+    args[args.index("--dir") + 1] = str(folder)
+    assert cli.main(args) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "does not use it" in out and "== Done" not in out
+    assert sorted(p for p in tmp_path.rglob("*") if "ff-config" not in p.parts) == before
+    assert (home / ".codex" / "config.toml").read_text() == 'model = "mine"\n'
+
+
+def test_setup_refuses_a_folder_with_other_files_under_yes(env, capsys):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    (ws / ".claude").mkdir(parents=True)
+    (ws / ".claude/settings.json").write_text("{}")
+    (ws / "AGENTS.md").write_text("my project\n")
+    assert cli.main(setup_args(tmp_path, conf)) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "already has files that Full Fat did not make" in out and "without --yes" in out
+    assert sorted(p.relative_to(ws).as_posix() for p in ws.rglob("*")) == [".claude", ".claude/settings.json",
+                                                                          "AGENTS.md"]
+    assert (ws / "AGENTS.md").read_text() == "my project\n"
+
+
+@pytest.mark.parametrize("answer", ["n", None])
+def test_setup_asks_before_using_a_folder_with_other_files(env, monkeypatch, answer):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "notes.txt").write_text("mine")
+
+    def inp(prompt):
+        if answer is None:
+            raise EOFError
+        return answer if "Use this folder anyway" in prompt else ""
+    a = cli.parser().parse_args([x for x in setup_args(tmp_path, conf) if x != "--yes"] + ["--no-start"])
+    assert cli.cmd_setup(a, UI(inp=inp)) == 1
+    assert [p.name for p in ws.iterdir()] == ["notes.txt"]
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
+    assert (ws / "AGENTS.md").is_file() and (ws / "notes.txt").read_text() == "mine"
+    assert cli.main(setup_args(tmp_path, conf)) == 0  # Full Fat's folder now: no question
+
+
+def test_setup_uses_a_folder_from_the_old_setup_without_asking(env):
+    tmp_path, conf = env
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "AGENTS.md").write_text("# JASP workspace\nold\n")
+    (ws / "notes.txt").write_text("mine")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
 
 
 def test_too_old(env, capsys):
@@ -568,26 +651,26 @@ def test_setup_twice_then_uninstall_leaves_nothing(env, fake_github, capsys):
     assert not ws.exists(), sorted(str(p.relative_to(ws)) for p in ws.rglob("*"))
 
 
-def test_uninstall_keeps_the_users_own_claude_md(env):
+def test_uninstall_keeps_the_users_own_claude_md(env, monkeypatch):
     tmp_path, conf = env
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "CLAUDE.md").write_text("@AGENTS.md\n")
-    assert cli.main(setup_args(tmp_path, conf)) == 0
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
     assert cli.main(setup_args(tmp_path, conf)) == 0
     assert cli.main(["uninstall", "--yes"]) == 0
     assert (ws / "CLAUDE.md").read_text() == "@AGENTS.md\n"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
-def test_uninstall_leaves_a_linked_settings_file_and_says_so(env, capsys):
+def test_uninstall_leaves_a_linked_settings_file_and_says_so(env, capsys, monkeypatch):
     tmp_path, conf = env
     ws = tmp_path / "ws"
     ws.mkdir()
     shared = tmp_path / "shared.json"
     shared.write_text('{"mcpServers": {"mine": {"command": "x"}}}')
     (ws / ".mcp.json").symlink_to(shared)
-    assert cli.main(setup_args(tmp_path, conf)) == 0
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
     capsys.readouterr()
     assert cli.main(["uninstall", "--yes"]) == 0
     assert (ws / ".mcp.json").is_symlink() and "jasp" in json.loads(shared.read_text())["mcpServers"]
@@ -595,12 +678,12 @@ def test_uninstall_leaves_a_linked_settings_file_and_says_so(env, capsys):
         capsys.readouterr().out.split())
 
 
-def test_uninstall_keeps_the_users_own_settings_entries(env, capsys):
+def test_uninstall_keeps_the_users_own_settings_entries(env, capsys, monkeypatch):
     tmp_path, conf = env
     ws = tmp_path / "ws"
     (ws / ".claude").mkdir(parents=True)
     (ws / ".claude/settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": []}]}}))
-    cli.main(setup_args(tmp_path, conf))
+    assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
     mcp = json.loads((ws / ".mcp.json").read_text())
     mcp["mcpServers"]["mine"] = {"command": "x"}  # added after setup, then setup runs again
     (ws / ".mcp.json").write_text(json.dumps(mcp))

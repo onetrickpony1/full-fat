@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Fixes
+- **Setup no longer turns your home folder or an existing project into a chat folder unasked.** With `--dir`
+  set to the home folder, Full Fat replaced your own Codex settings, added its rules (no programs, no file
+  edits) to Claude Code's settings for every folder, and said "Done". In an existing project it did the same to
+  that project's settings. Setup now refuses the home folder, the folders above it and the folders that hold
+  Codex's or Claude Code's own settings, and asks before it uses a folder that already has other files in it
+  (with `--yes` it stops and says why).
 - **Setup says plainly when it can't use the chat folder.** A `--dir` that was a file, or a folder Full Fat
   may not write in, ended in a long error listing after JASP's instructions were downloaded. Setup now checks the
   folder first and says what is wrong with it and how to choose another.

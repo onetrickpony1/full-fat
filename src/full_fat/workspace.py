@@ -674,6 +674,30 @@ def read_manifest(folder: Path) -> dict:
         return {}
 
 
+def made_by_full_fat(folder: Path) -> bool:
+    """The folder has Full Fat's manifest, or a file the old setup.sh wrote (MARKERS)."""
+    folder = Path(folder)
+    if os.path.lexists(folder / MANIFEST):
+        return True
+    for rel, mark in MARKERS.items():
+        try:
+            with open(folder / rel, encoding="utf-8", errors="replace") as f:
+                if mark in f.read(400):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def has_other_files(folder: Path) -> bool:
+    """An existing folder with something in it that Full Fat did not make."""
+    folder = Path(folder)
+    try:
+        return folder.is_dir() and any(folder.iterdir()) and not made_by_full_fat(folder)
+    except OSError:
+        return False
+
+
 def missing_files(folder: Path) -> list[str]:
     need = ["AGENTS.md", "CLAUDE.md", ".mcp.json", ".claude/settings.json", ".codex/config.toml"]
     return [n for n in need if not (Path(folder) / n).is_file()]

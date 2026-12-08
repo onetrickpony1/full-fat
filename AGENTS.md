@@ -39,6 +39,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   alone with a line saying so. A manifest without `merged` (Full Fat 0.1.0): a file whose hash matches loses
   the entries Full Fat writes (`guess_added`) as if Full Fat had made it, a changed one is kept whole, and a
   rerun writes the record.
+  Setup refuses a chat folder that is the home folder or above it, or is, holds or lies inside the folder of
+  Codex's or Claude Code's own settings (`cli.settings_folder_problem`: their settings there would apply
+  everywhere). An existing folder with other files and no manifest or `MARKERS` file
+  (`workspace.has_other_files`) is used only after a yes, never with `--yes`.
   Questions that delete or install take closed input as No (`ui.yes_no(on_eof=False)`).
 - **Nothing is installed without a yes.** `--yes` and the installer's no-terminal fallback never install Claude
   Code or Codex; `--install-apps` is the explicit switch. Setup exits 1 (not "Done") when no chat app is ready.
