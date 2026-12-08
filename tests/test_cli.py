@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import make_fetcher
-from full_fat import apps, cli, jasp, link, prompts, state
+from full_fat import apps, cli, jasp, launcher, link, prompts, state
 from full_fat.ui import UI
 
 REAL = "[General]\naiEnabled=true\nshowRSyntax=false\n"
@@ -1252,3 +1252,67 @@ def test_no_trust_still_says_codex_distrusts_the_folder(env, monkeypatch, capsys
     assert cli.main(app_setup_args(tmp_path, conf) + ["--no-trust"]) == 1
     out = " ".join(capsys.readouterr().out.split())
     assert "Codex was told not to trust the chat folder" in out and "Almost done" in out
+
+
+# ---------------------------------------------------------------------------- the Windows icon's window
+
+@pytest.mark.parametrize("code,asked", [(0, False), (1, True), (0xC000013A, True)])
+def test_the_icons_window_waits_after_an_error(monkeypatch, code, asked):
+    seen = []
+    monkeypatch.setattr(cli, "own_window", lambda: seen.append("window"))
+    monkeypatch.setattr(cli, "cmd_launch", lambda a, ui: code)
+    monkeypatch.setattr(cli, "UI", lambda yes: UI(yes=yes, inp=lambda p: seen.append(p) or ""))
+    assert cli.main(["launch", "--window"]) == code
+    assert seen == ["window"] + (["Press Enter to close this window. "] if asked else [])
+
+
+def test_the_icons_window_shows_a_crash_before_it_waits(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(cli, "own_window", lambda: None)
+    monkeypatch.setattr(cli, "cmd_launch", lambda a, ui: 1 / 0)
+    monkeypatch.setattr(cli, "UI", lambda yes: UI(yes=yes, inp=lambda p: seen.append(capsys.readouterr().err)))
+    assert cli.main(["launch", "--window"]) == 1
+    assert "ZeroDivisionError" in seen[0]
+    with pytest.raises(ZeroDivisionError):  # without --window a crash is a crash, as before
+        cli.main(["launch"])
+
+
+def test_no_window_set_up_or_wait_without_the_flag(monkeypatch):
+    monkeypatch.setattr(cli, "own_window", lambda: pytest.fail("not the icon's window"))
+    monkeypatch.setattr(cli, "cmd_launch", lambda a, ui: 1)
+    monkeypatch.setattr(cli, "UI", lambda yes: UI(yes=yes, inp=lambda p: pytest.fail("asked")))
+    assert cli.main(["launch"]) == 1
+
+
+def test_setup_replaces_an_older_windows_icon_and_its_script(env, monkeypatch):
+    tmp_path, conf = env
+    desk = tmp_path / "Desktop"
+    desk.mkdir()
+    cfg = state.config_dir()
+    cfg.mkdir(parents=True, exist_ok=True)
+    # what an older Full Fat made: the shortcut opened a script holding the folder, in Full Fat's own folder
+    old_script = cfg / "Full Fat.cmd"
+    old_script.write_text('@echo off\r\nrem Launcher (made by Full Fat).\r\n"full-fat.exe" "launch" "--dir" "x"\r\n')
+    old_lnk = desk / "Full Fat.lnk"
+    desc = launcher.shortcut_env(old_lnk, ["x"], cfg / "full-fat.ico")["FULL_FAT_DESC"]
+    old_lnk.write_bytes(desc.encode("utf-16-le"))
+    state.save({"launchers": [str(old_lnk), str(old_script)]})
+    made_with = []
+
+    def shortcut(lnk, cmd, icon):
+        made_with.append(cmd)
+        lnk.write_bytes(launcher.shortcut_env(lnk, cmd, icon)["FULL_FAT_DESC"].encode("utf-16-le") + b"new")
+        return True
+    monkeypatch.setattr(launcher, "make_shortcut", shortcut)
+
+    def create(folder, desktop=None, recorded=(), made=None, left=None, lost_picture=None):
+        launcher._create_windows(["full-fat.exe"], folder, desk, {str(x) for x in recorded}, made, left)
+        return made
+    monkeypatch.setattr(launcher, "create", create)
+    args = [a for a in setup_args(tmp_path, conf) if a != "--no-launcher"]
+    assert cli.main(args) == 0
+    assert made_with == [["full-fat.exe", "launch", "--window"]]
+    assert old_lnk.read_bytes().endswith(b"new") and not old_script.exists()
+    assert state.load()["launchers"] == [str(old_lnk), str(cfg / "full-fat.ico")]
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not old_lnk.exists() and not (cfg / "full-fat.ico").exists()

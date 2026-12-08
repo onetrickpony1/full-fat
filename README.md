@@ -301,8 +301,9 @@ window it ran in.
     connection. The chat app is a stand-in;
   - on an Intel Mac, the connector starts (its packages install there).
 - **The icon.** On Linux the carton goes into `~/.local/share/icons/hicolor/<size>/apps/full-fat.png`. On
-  Windows the Desktop gets a shortcut, "Full Fat", with the carton; it opens `Full Fat.cmd` in Full Fat's own
-  folder (`%APPDATA%\full-fat`). If the shortcut can't be made, `Full Fat.cmd` goes on the Desktop instead.
+  Windows the Desktop gets a shortcut, "Full Fat", with the carton (kept in `%APPDATA%\full-fat`); it starts
+  `full-fat.exe launch` in a window of its own. If the shortcut can't be made, `Full Fat.cmd` goes on the
+  Desktop instead, which opens the same window.
   On macOS Full Fat sets the carton as the Finder icon of `Full Fat.command`; if that fails, the file keeps
   Terminal's icon. Uninstall removes all of these. The "FF" letters are outlines from the Inter typeface (SIL
   Open Font License 1.1, see `assets/icon/OFL-Inter.txt`).

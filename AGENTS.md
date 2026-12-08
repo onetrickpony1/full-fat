@@ -353,8 +353,16 @@ false.
   the 256 one. `Exec=`, `Path=` and `Icon=` follow the Desktop Entry Specification's quoting and string escapes
   (`launcher.desktop_exec`); the tests start entries for odd folder names with `gio launch` and run
   `desktop-file-validate` (CI installs it on Linux). Don't parse `Exec=` with `shlex` (shell rules differ).
-  Windows: `Full Fat.lnk` on the Desktop (PowerShell WScript.Shell, paths passed as environment variables) opening
-  `Full Fat.cmd` and the `.ico` in `state.config_dir()`; `.cmd` on the Desktop if that fails. macOS: NSWorkspace
+  Windows: `Full Fat.lnk` on the Desktop (PowerShell WScript.Shell, paths passed as environment variables, the
+  arguments quoted with `subprocess.list2cmdline`) that starts `full-fat.exe launch --window` itself, with the
+  `.ico` in `state.config_dir()`. **No cmd.exe between the icon and the chat**: cmd.exe asks "Terminate batch
+  job (Y/N)?" when a program it runs ends after any Ctrl+C. `--window` makes Full Fat set the window's title
+  and UTF-8 code page (`cli.own_window`) and ask for Enter after a non-zero exit or a crash. If the shortcut
+  can't be made, `Full Fat.cmd` on the Desktop runs `start "Full Fat" ... launch --window` and ends, so Full Fat
+  gets a window without cmd.exe in it (`%` doubled). Neither holds the chat folder: `launch` takes the one in
+  the state (`dir`), so no folder name meets cmd.exe's or the shell's `%` expansion. Older versions made a
+  `Full Fat.cmd` in `state.config_dir()` for the shortcut; a rerun of setup removes it as a recorded launcher
+  that is no longer written. macOS: NSWorkspace
   `setIcon` through `osascript -l JavaScript`, which nobody has seen work on a real Mac yet (CI only prints the
   file's extended attributes).
 - `prompts.py`: download and C++ string literal parsing. `workspace.py`: the chat folder. `apps.py`: Claude Code

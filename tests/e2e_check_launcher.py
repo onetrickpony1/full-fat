@@ -131,11 +131,14 @@ def check(marker: Path, folder: Path, how: str, wait: float = 5) -> None:
     marker.unlink()
 
 
-def shortcut_target(lnk: Path) -> str:
-    ps = "(New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK).TargetPath"
+def shortcut_command(lnk: Path) -> tuple[str, str]:
+    """The program a Windows shortcut starts and its arguments, read as UTF-8 (paths may have accents)."""
+    ps = ("[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
+          "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK); $s.TargetPath; $s.Arguments")
     r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], env=dict(os.environ, LNK=str(lnk.absolute())),
-                       capture_output=True, text=True, timeout=60, check=True)
-    return r.stdout.strip()
+                       capture_output=True, timeout=60, check=True)
+    target, args = (r.stdout.decode("utf-8", errors="replace").splitlines() + ["", ""])[:2]
+    return target.strip(), args.strip()
 
 
 def diagnose(planted: Path | None) -> None:
@@ -175,9 +178,12 @@ def main() -> int:
     if linux:
         entry = a.launcher.read_text()
         cmd = desktop_exec_args(next(x[5:] for x in entry.splitlines() if x.startswith("Exec=")))
-    elif a.launcher.suffix.lower() == ".lnk":  # Windows shortcut: run what it points at
-        cmd = [shortcut_target(a.launcher)]
-        print(f"shortcut points at [{cmd[0]}]", flush=True)
+    elif a.launcher.suffix.lower() == ".lnk":  # Windows shortcut: run what it points at, as it starts it
+        target, args = shortcut_command(a.launcher)
+        print(f"shortcut starts [{target}] with [{args}]", flush=True)
+        if not target.lower().endswith(".exe"):  # Full Fat itself, so cmd.exe never asks "Terminate batch job"
+            raise SystemExit(f"the shortcut should start Full Fat itself, not {target}")
+        cmd = subprocess.list2cmdline([target]) + " " + args  # Windows takes the command line as it is
     else:
         cmd = [str(a.launcher.absolute())]
     subprocess.run(cmd, cwd=tmp, env=env, stdin=subprocess.DEVNULL, timeout=120, check=True)

@@ -19,12 +19,22 @@ def test_mac_script_quotes():
     assert "exec '/Users/o'\\''neil/.local/bin/full-fat' 'launch' '--dir' '/Users/o'\\''neil/Full Fat'" in s
 
 
-def test_windows_script():
-    s = launcher.windows_script([r"C:\Users\me\.local\bin\full-fat.exe"], PureWindowsPath(r"C:\Users\me\Full Fat"))
-    assert "\r\n" in s and s.startswith("@echo off")
-    assert r'"C:\Users\me\.local\bin\full-fat.exe" "launch" "--dir" "C:\Users\me\Full Fat"' in s
-    # the window stays open after an error and after Ctrl+C, whose exit code 0xC000013A is negative
-    assert s.endswith("\r\nif errorlevel 1 (pause) else if not errorlevel 0 pause\r\n")
+def test_windows_script_starts_full_fat_in_its_own_window():
+    s = launcher.windows_script([r"C:\Users\me\100%x%\.local\bin\full-fat.exe"])
+    assert "\r\n" in s and s.startswith("@echo off") and "(made by Full Fat)" in s
+    # start ends the script at once, so cmd.exe never asks "Terminate batch job (Y/N)?" after a Ctrl+C;
+    # %% is a % in a batch file, and the chat folder is not in the script at all
+    assert s.endswith('\r\nstart "Full Fat" "C:\\Users\\me\\100%%x%%\\.local\\bin\\full-fat.exe" "launch" "--window"\r\n')
+    assert "--dir" not in s and "pause" not in s and "chcp" not in s
+
+
+def test_windows_icon_runs_launch_in_its_own_window():
+    assert launcher.windows_command([r"C:\x\full-fat.exe"]) == [r"C:\x\full-fat.exe", "launch", "--window"]
+    env = launcher.shortcut_env(PureWindowsPath(r"C:\d\Full Fat.lnk"), [r"C:\p\python.exe", "-m", "full_fat",
+                                "launch", "--window"], PureWindowsPath(r"C:\Users\me\AppData\full-fat\full-fat.ico"))
+    assert env["FULL_FAT_TARGET"] == r"C:\p\python.exe" and env["FULL_FAT_ARGS"] == "-m full_fat launch --window"
+    assert env["FULL_FAT_DIR"] == r"C:\Users\me\AppData\full-fat"
+    assert "$s.Arguments = $env:FULL_FAT_ARGS" in launcher.SHORTCUT_PS
 
 
 def test_linux_entry():
@@ -126,7 +136,7 @@ def test_remove_keeps_changed_icons(tmp_path):
 
 def test_a_shortcut_is_recognised_by_its_description(tmp_path):
     lnk = tmp_path / "Full Fat.lnk"
-    desc = launcher.shortcut_env(lnk, tmp_path, tmp_path, tmp_path)["FULL_FAT_DESC"]
+    desc = launcher.shortcut_env(lnk, ["full-fat.exe"], tmp_path / "full-fat.ico")["FULL_FAT_DESC"]
     for pad in (b"L\x00\x00\x00", b"L\x00\x00"):  # the text can start at an odd byte
         lnk.write_bytes(pad + desc.encode("utf-16-le") + b"\x00\x00")
         assert launcher.is_ours(lnk)
@@ -134,22 +144,23 @@ def test_a_shortcut_is_recognised_by_its_description(tmp_path):
     assert not launcher.remove(lnk) and lnk.exists()
 
 
-def test_windows_shortcut_with_the_script_in_full_fats_folder(tmp_path, monkeypatch):
+def test_windows_shortcut_starts_full_fat_itself(tmp_path, monkeypatch):
     monkeypatch.setenv("FULL_FAT_CONFIG", str(tmp_path / "cfg"))
     calls = []
 
-    def shortcut(lnk, target, folder, icon):
-        calls.append((lnk, target, folder, icon))
-        lnk.write_bytes(launcher.shortcut_env(lnk, target, folder, icon)["FULL_FAT_DESC"].encode("utf-16-le"))
+    def shortcut(lnk, cmd, icon):
+        calls.append((lnk, cmd, icon))
+        lnk.write_bytes(launcher.shortcut_env(lnk, cmd, icon)["FULL_FAT_DESC"].encode("utf-16-le"))
         return True
     monkeypatch.setattr(launcher, "make_shortcut", shortcut)
     desk = tmp_path / "Desktop"
     made = []
     launcher._create_windows(["full-fat.exe"], tmp_path / "Full Fat", desk, set(), made, [])
-    lnk, script, ico = made
-    assert lnk == desk / "Full Fat.lnk" and script == tmp_path / "cfg" / "Full Fat.cmd"
+    lnk, ico = made
+    assert lnk == desk / "Full Fat.lnk" and ico == tmp_path / "cfg" / "full-fat.ico"
     assert ico.read_bytes() == launcher.icon_bytes("full-fat.ico")
-    assert calls == [(lnk, script, tmp_path / "Full Fat", ico)]
+    assert calls == [(lnk, ["full-fat.exe", "launch", "--window"], ico)]  # no Command Prompt in between
+    assert sorted(p.name for p in (tmp_path / "cfg").iterdir()) == ["full-fat.ico"]
     assert all(launcher.remove(m) for m in made)
 
 
@@ -165,7 +176,7 @@ def test_windows_falls_back_to_the_script_on_the_desktop(tmp_path, monkeypatch):
 def test_shortcut_paths_go_through_the_environment():
     assert "$env:FULL_FAT_TARGET" in launcher.SHORTCUT_PS and "'" + "C:" not in launcher.SHORTCUT_PS
     env = launcher.shortcut_env(PureWindowsPath(r"C:\Users\o'neil\OneDrive\Desktop\Full Fat.lnk"),
-                                PureWindowsPath(r"C:\x\Full Fat.cmd"), PureWindowsPath(r"C:\Users\o'neil\Full Fat"),
+                                [r"C:\Users\o'neil\.local\bin\full-fat.exe", "launch", "--window"],
                                 PureWindowsPath(r"C:\x\full-fat.ico"))
     assert env["FULL_FAT_LNK"].endswith(r"Desktop\Full Fat.lnk") and "(made by Full Fat)" in env["FULL_FAT_DESC"]
 
@@ -254,9 +265,9 @@ def test_windows_never_opens_a_shortcut_that_isnt_recorded(tmp_path, monkeypatch
     theirs.write_bytes(b"L\x00\x00\x00" + "Someone's shortcut".encode("utf-16-le"))
     seen = []
 
-    def shortcut(lnk, target, folder, icon):
+    def shortcut(lnk, cmd, icon):
         seen.append(lnk)
-        lnk.write_bytes(launcher.shortcut_env(lnk, target, folder, icon)["FULL_FAT_DESC"].encode("utf-16-le"))
+        lnk.write_bytes(launcher.shortcut_env(lnk, cmd, icon)["FULL_FAT_DESC"].encode("utf-16-le"))
         return True
     monkeypatch.setattr(launcher, "make_shortcut", shortcut)
     made, left = [], []
@@ -360,8 +371,8 @@ def test_windows_removes_a_shortcut_saved_before_powershell_failed(tmp_path, mon
     monkeypatch.setenv("FULL_FAT_CONFIG", str(tmp_path / "cfg"))
     desk = tmp_path / "Desktop"
 
-    def half_shortcut(lnk, target, folder, icon):  # saved, then failed
-        lnk.write_bytes(launcher.shortcut_env(lnk, target, folder, icon)["FULL_FAT_DESC"].encode("utf-16-le"))
+    def half_shortcut(lnk, cmd, icon):  # saved, then failed
+        lnk.write_bytes(launcher.shortcut_env(lnk, cmd, icon)["FULL_FAT_DESC"].encode("utf-16-le"))
         return False
     monkeypatch.setattr(launcher, "make_shortcut", half_shortcut)
     made = []

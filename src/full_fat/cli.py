@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 from pathlib import Path
 
@@ -753,9 +754,9 @@ def _ignore_ctrl_c(signum, frame) -> None:
 def chat_owns_ctrl_c():
     """While Full Fat waits for the chat app in the same window, Ctrl+C reaches both. The chat app handles it
     (Claude Code and Codex use it to stop a reply or to quit); Full Fat must not stop then, or it would return
-    while the chat still runs (Full Fat.cmd would pause over the chat on Windows). So Full Fat does nothing on
-    Ctrl+C until the chat app ends, and returns its exit code. A handler, not SIG_IGN: an ignored signal stays
-    ignored in a program started from here, a handler goes back to the default."""
+    while the chat still runs (the Windows icon's window would ask for Enter over the chat). So Full Fat does
+    nothing on Ctrl+C until the chat app ends, and returns its exit code. A handler, not SIG_IGN: an ignored
+    signal stays ignored in a program started from here, a handler goes back to the default."""
     try:
         old = signal.signal(signal.SIGINT, _ignore_ctrl_c)
     except ValueError:  # not the main thread
@@ -1128,6 +1129,8 @@ def parser() -> argparse.ArgumentParser:
                    help="where this chat opens: browser or terminal (Claude), app or terminal (ChatGPT)")
     l.add_argument("--install-apps", action="store_true", help=argparse.SUPPRESS)
     l.add_argument("--wait", type=float, help=argparse.SUPPRESS)  # seconds to wait for JASP to answer (CI)
+    # the Windows icon's own window: set it up, and keep it open after an error (own_window)
+    l.add_argument("--window", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("doctor", parents=[common], help="check everything and say how to fix problems")
     sub.add_parser("uninstall", parents=[common],
                    help="remove the icon and Full Fat's files in the chat folder, put JASP's setting back")
@@ -1140,9 +1143,43 @@ def main(argv: list[str] | None = None) -> int:
         argv.insert(0, "setup")
     a = parser().parse_args(argv)
     ui = UI(yes=a.yes)
+    window = getattr(a, "window", False)
+    if window:
+        own_window()
     try:
-        return {"setup": cmd_setup, "launch": cmd_launch, "doctor": cmd_doctor,
+        code = {"setup": cmd_setup, "launch": cmd_launch, "doctor": cmd_doctor,
                 "uninstall": cmd_uninstall}[a.cmd](a, ui)
     except KeyboardInterrupt:
         print("\nStopped. Nothing is broken: run the same thing again to carry on.")
-        return 130
+        code = 130
+    except Exception:
+        if not window:
+            raise
+        traceback.print_exc()  # before the wait below, so it can be read
+        code = 1
+    if window and code != 0:  # the window closes when Full Fat ends
+        ui.say("")
+        try:
+            ui.enter("Press Enter to close this window.")
+        except KeyboardInterrupt:
+            pass
+    return code
+
+
+WINDOWS_UTF8 = 65001
+
+
+def own_window() -> None:
+    """The Windows icon starts Full Fat in a window of its own (launcher.py), with no Command Prompt to set it
+    up. So set it up here: the title, and UTF-8 for the chat app's text (Claude Code and Codex inherit the
+    window's code page). Elsewhere, and when there is no window, this does nothing."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes  # noqa: PLC0415
+        k = ctypes.windll.kernel32
+        k.SetConsoleTitleW(launcher.NAME)
+        k.SetConsoleCP(WINDOWS_UTF8)
+        k.SetConsoleOutputCP(WINDOWS_UTF8)
+    except (OSError, AttributeError):
+        pass

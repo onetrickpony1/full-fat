@@ -5,8 +5,13 @@
   is made executable here, so Gatekeeper doesn't stop it. Its Finder icon is set to the carton with
   NSWorkspace's setIcon (through osascript, no extra programs); if that fails it keeps Terminal's icon.
 - Windows: "Full Fat.lnk", a shortcut with the carton icon (full-fat.ico in Full Fat's own folder), made with
-  PowerShell's WScript.Shell, that opens "Full Fat.cmd" in Full Fat's own folder with Command Prompt. A .cmd
-  can't have its own icon. If the shortcut can't be made, "Full Fat.cmd" goes on the Desktop as before.
+  PowerShell's WScript.Shell, that starts `full-fat.exe launch --window` itself. No Command Prompt in between:
+  cmd.exe asks "Terminate batch job (Y/N)?" when a program it runs ends after a Ctrl+C, and Ctrl+C is how a
+  reply is stopped in the chat. Full Fat sets the window's code page and title and waits for a key after an
+  error itself (cli.own_window). If the shortcut can't be made, "Full Fat.cmd" goes on the Desktop; it starts
+  Full Fat in a window of its own with `start` and ends, so it doesn't ask either. Neither holds the chat
+  folder: `launch` takes the one setup recorded, so no folder name can trip up the shortcut's or cmd.exe's
+  rules (% signs, a trailing backslash).
 - Linux: "Full Fat.desktop" (Terminal=true) on the Desktop, full-fat.desktop in the applications menu, with
   Icon= the carton installed in ~/.local/share/icons/hicolor/<size>/apps/full-fat.png.
 Each one runs `full-fat launch`, which checks JASP before starting the chat.
@@ -106,15 +111,19 @@ def mac_script(cmd: list[str], folder: Path) -> str:
             f"exec {args}\n")
 
 
-def windows_script(cmd: list[str], folder: Path) -> str:
-    args = " ".join(f'"{c}"' for c in cmd + ["launch", "--dir", str(folder)])
+def windows_command(cmd: list[str]) -> list[str]:
+    """What the Windows icon runs. No --dir: launch takes the chat folder setup recorded (see the top)."""
+    return cmd + ["launch", "--window"]
+
+
+def windows_script(cmd: list[str]) -> str:
+    """The Desktop "Full Fat.cmd", for when the shortcut can't be made. `start` opens Full Fat in a window of its
+    own and this script ends at once, so Command Prompt never waits on the chat and never asks "Terminate batch
+    job (Y/N)?" after a Ctrl+C. In a batch file %% is a percent sign, so a % in a path stays as it is."""
+    args = " ".join('"' + c.replace("%", "%%") + '"' for c in windows_command(cmd))
     return ("@echo off\r\n"
             "rem Launcher (made by Full Fat). Double-click to start a chat about what is open in JASP.\r\n"
-            "chcp 65001 >nul\r\n"
-            f"title {NAME}\r\n"
-            f"{args}\r\n"
-            # Ctrl+C ends a program with a negative code (0xC000013A), which "errorlevel 1" (1 or more) misses
-            "if errorlevel 1 (pause) else if not errorlevel 0 pause\r\n")
+            f'start "{NAME}" {args}\r\n')
 
 
 # The Desktop Entry Specification 1.5 (specifications.freedesktop.org/desktop-entry-spec), "The Exec key": an
@@ -304,21 +313,25 @@ def set_mac_icon(path: Path) -> bool:
 
 
 SHORTCUT_PS = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:FULL_FAT_LNK); "
-               "$s.TargetPath = $env:FULL_FAT_TARGET; $s.WorkingDirectory = $env:FULL_FAT_DIR; "
+               "$s.TargetPath = $env:FULL_FAT_TARGET; $s.Arguments = $env:FULL_FAT_ARGS; "
+               "$s.WorkingDirectory = $env:FULL_FAT_DIR; "
                "$s.IconLocation = $env:FULL_FAT_ICON + ',0'; $s.Description = $env:FULL_FAT_DESC; "
                "$s.WindowStyle = 1; $s.Save()")
 
 
-def shortcut_env(lnk: Path, target: Path, folder: Path, icon: Path) -> dict[str, str]:
-    """The paths go to PowerShell as environment variables, so no quoting can break them."""
-    return {"FULL_FAT_LNK": str(lnk), "FULL_FAT_TARGET": str(target), "FULL_FAT_DIR": str(folder),
-            "FULL_FAT_ICON": str(icon), "FULL_FAT_DESC": "Chat about what is open in JASP (made by Full Fat)"}
+def shortcut_env(lnk: Path, cmd: list[str], icon: Path) -> dict[str, str]:
+    """The paths go to PowerShell as environment variables, so no quoting can break them. The arguments are
+    quoted by Windows' own rules (list2cmdline). The window starts in Full Fat's own folder, next to the icon:
+    launch moves to the chat folder itself."""
+    return {"FULL_FAT_LNK": str(lnk), "FULL_FAT_TARGET": cmd[0], "FULL_FAT_ARGS": subprocess.list2cmdline(cmd[1:]),
+            "FULL_FAT_DIR": str(icon.parent), "FULL_FAT_ICON": str(icon),
+            "FULL_FAT_DESC": "Chat about what is open in JASP (made by Full Fat)"}
 
 
-def make_shortcut(lnk: Path, target: Path, folder: Path, icon: Path) -> bool:
+def make_shortcut(lnk: Path, cmd: list[str], icon: Path) -> bool:
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                            "-Command", SHORTCUT_PS], env=dict(os.environ, **shortcut_env(lnk, target, folder, icon)),
+                            "-Command", SHORTCUT_PS], env=dict(os.environ, **shortcut_env(lnk, cmd, icon)),
                            capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return False
@@ -378,31 +391,24 @@ def create(folder: Path, desktop: Path | None = None, recorded: Iterable[str | P
 
 def _create_windows(cmd: list[str], folder: Path, desktop: Path, recorded: set[str], made: list[Path],
                     left: list[Path]) -> None:
-    """The shortcut with the carton on the Desktop and the script in Full Fat's own folder, or, if the shortcut
-    can't be made, the script on the Desktop."""
-    data = windows_script(cmd, folder).encode("utf-8")
-    script = icon = None
-    try:
+    """The shortcut with the carton on the Desktop (its icon in Full Fat's own folder), or, if the shortcut
+    can't be made, the script on the Desktop. folder is not written into either (see the top)."""
+    icon = None
+    with contextlib.suppress(OSError):
         icon = _write_icon("full-fat.ico", state.config_dir() / "full-fat.ico")
-        script = _free_path(state.config_dir() / f"{NAME}.cmd", recorded, left)
-        if script:
-            _write_file(script, data)
-    except OSError:
-        script = None
-    lnk = _free_path(desktop / f"{NAME}.lnk", recorded, left) if script and icon else None
+    lnk = _free_path(desktop / f"{NAME}.lnk", recorded, left) if icon else None
     if lnk:  # a free name, so the shortcut tool never opens and saves a shortcut that isn't Full Fat's
         desktop.mkdir(parents=True, exist_ok=True)
-        if make_shortcut(lnk, script, folder, icon):
-            made += [lnk, script, icon]
+        if make_shortcut(lnk, windows_command(cmd), icon):
+            made += [lnk, icon]
             return
         with contextlib.suppress(OSError):  # PowerShell may have saved it before it failed
             if not lnk.is_symlink() and lnk.is_file() and is_ours(lnk):
                 lnk.unlink()
-    for p in (script, icon):
-        if p:
-            with contextlib.suppress(OSError):
-                p.unlink()
+    if icon:
+        with contextlib.suppress(OSError):
+            icon.unlink()
     p = _free_path(desktop / f"{NAME}.cmd", recorded, left)
     if p:
-        _write_file(p, data)
+        _write_file(p, windows_script(cmd).encode("utf-8"))
         made.append(p)

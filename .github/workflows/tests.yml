@@ -132,9 +132,11 @@ jobs:
           $desk = [Environment]::GetFolderPath("Desktop")
           if (-not (Test-Path "$desk\Full Fat.lnk")) { Write-Host "no shortcut"; Get-ChildItem $desk; exit 1 }
           $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$desk\Full Fat.lnk")
-          Write-Host "shortcut: $($lnk.TargetPath) icon $($lnk.IconLocation)"
-          if (-not (Test-Path $lnk.TargetPath) -or -not (Test-Path ($lnk.IconLocation -replace ',0$', ''))) { exit 1 }
-          Get-Content $lnk.TargetPath
+          $ico = $lnk.IconLocation -replace ',0$', ''
+          Write-Host "shortcut: $($lnk.TargetPath) $($lnk.Arguments) icon $ico"
+          # the shortcut starts Full Fat itself (no Command Prompt in between) and holds no folder
+          if (-not (Test-Path $lnk.TargetPath) -or -not (Test-Path $ico) -or $lnk.Arguments -ne "launch --window") { exit 1 }
+          if (Test-Path "$env:APPDATA\full-fat\Full Fat.cmd") { Write-Host "the old script is still made"; exit 1 }
           if (-not (Select-String -Path "$env:USERPROFILE\.codex\config.toml" -SimpleMatch "Full Fat']" -Quiet)) { exit 1 }
           # the command the README gives for opening the folder by hand
           foreach ($shell in "powershell", "pwsh") {
@@ -155,7 +157,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (Select-String -Path "$env:RUNNER_TEMP\jasp\JASP.ini" -Pattern '^rpcServerEnabled' -Quiet) { exit 1 }
           if (Test-Path "$env:USERPROFILE\Full Fat") { Get-ChildItem -Recurse -Force "$env:USERPROFILE\Full Fat"; Write-Host "uninstall left the folder"; exit 1 }
-          if ((Test-Path "$desk\Full Fat.lnk") -or (Test-Path $lnk.TargetPath) -or (Test-Path "$desk\Full Fat.cmd")) { Write-Host "uninstall left the icon"; exit 1 }
+          if ((Test-Path "$desk\Full Fat.lnk") -or (Test-Path $ico) -or (Test-Path "$desk\Full Fat.cmd")) { Write-Host "uninstall left the icon"; exit 1 }
           foreach ($x in $made + @("$env:APPDATA\full-fat\full-fat.ico")) {
             if (Test-Path -LiteralPath $x) { Write-Host "uninstall left $x"; exit 1 }
           }

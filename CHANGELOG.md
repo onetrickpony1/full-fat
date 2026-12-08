@@ -151,9 +151,15 @@
   installer left its settings and helper commands in your PowerShell window. Each step is now checked, the
   folder name is read correctly, and nothing stays behind in your window.
 - **On Windows the Full Fat icon's window stays open after Ctrl+C.** Ctrl+C ends a program with a code the
-  window's check missed, so the window closed before you could read its last lines. It now waits for a key, as
-  after an error. If you pressed Ctrl+C at any point during the chat, Windows may ask "Terminate batch job
-  (Y/N)?" when it ends: answer N to keep the window open.
+  window's check missed, so the window closed before you could read its last lines. It now waits for Enter, as
+  after an error.
+- **The Windows icon no longer asks "Terminate batch job (Y/N)?".** The icon ran Full Fat through a Command
+  Prompt script, which asked that question at the end of every chat in which you had pressed Ctrl+C (the usual
+  way to stop a reply), and closed the window at once on Y. The icon now starts Full Fat itself, which sets up
+  its window and waits for Enter after an error. Run setup again (or the install line) to get the new icon.
+- **The Windows icon works for chat folders with % in their name or a backslash at the end.** The icon's script
+  had the folder in its text, where Command Prompt read `%NAME%` as a variable. The icon no longer holds the
+  folder: Full Fat opens the one setup made.
 - **Setup no longer writes over your own "Full Fat" icon.** A file you made at the name Full Fat uses for its
   icon (on the Desktop or in the applications menu) was replaced, and uninstall later deleted it. If that name
   was a link, the file it pointed to was overwritten. Full Fat now replaces only an icon it made and recorded,
