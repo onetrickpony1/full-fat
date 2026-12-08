@@ -580,3 +580,24 @@ def test_find_uvx_follows_uvs_order(tmp_path, monkeypatch):
     assert workspace.find_uvx() == str(tmp_path / "xdg" / name)
     monkeypatch.setenv("UV_INSTALL_DIR", str(tmp_path / "uv"))
     assert workspace.find_uvx() == str(tmp_path / "uv" / name)
+
+
+def test_a_junction_is_noticed_without_path_is_junction(monkeypatch):
+    import os
+    import stat
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003, raising=False)
+    tags = {"junction": 0xA0000003, "other": 0xA000000C, "plain": None}
+    monkeypatch.setattr(os, "lstat", lambda path: SimpleNamespace(st_reparse_tag=tags[path]))
+    assert workspace._is_junction("junction") is True  # a str has no is_junction, as a 3.11 Path: the tag decides
+    assert workspace._is_junction("other") is False and workspace._is_junction("plain") is False
+
+
+def test_a_plain_folder_is_not_a_junction_on_any_python(tmp_path, monkeypatch):
+    class OldPath(type(tmp_path)):
+        is_junction = None  # as Python 3.11
+    assert workspace._is_junction(tmp_path) is False
+    d = tmp_path / "d"
+    d.mkdir()
+    assert workspace._is_junction(OldPath(d)) is False

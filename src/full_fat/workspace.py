@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 from dataclasses import dataclass, field
 from importlib import resources
@@ -489,9 +490,15 @@ def _old_path(path: Path, stamp: str) -> Path:
 
 
 def _is_junction(path: Path) -> bool:
-    """A Windows directory junction, which works like a link to a folder but is not a symlink (Python 3.12+)."""
+    """A Windows directory junction, which works like a link to a folder but is not a symlink. Path.is_junction
+    is Python 3.12+, so on 3.11 the reparse tag is read from os.lstat."""
     try:
-        return bool(getattr(path, "is_junction", lambda: False)())
+        is_junction = getattr(path, "is_junction", None)
+        if is_junction is not None:
+            return bool(is_junction())
+        tag = getattr(os.lstat(path), "st_reparse_tag", None)
+        mount_point = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+        return tag is not None and tag == mount_point
     except OSError:
         return False
 

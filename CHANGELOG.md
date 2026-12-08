@@ -12,6 +12,9 @@
   hand" line) when `curl` is missing.
 
 ### Fixes
+- **Setup now notices a Windows junction on Python 3.11 too.** Only Python 3.12 and later can tell a junction
+  from a folder with `Path.is_junction`, so on 3.11 setup wrote through a junction named `.claude` or `.codex` in
+  the chat folder. It now reads the reparse tag instead. Not tried on Windows.
 - **The first run after installing no longer prints a Python warning.** A docstring in the code had a
   backslash Python called an invalid escape, so `full-fat` showed a SyntaxWarning and a line of source before
   setup's own output (an install does not compile the code ahead of time). CI and the tests now compile the source
