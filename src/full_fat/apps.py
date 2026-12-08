@@ -370,27 +370,109 @@ def _without(data: dict, folder: str) -> dict:
 # ---------------------------------------------------------------------------- starting the chat
 
 def claude_settings_files(folder: Path) -> list[Path]:
-    """Claude Code's settings that can choose the model: the user's own, then the chat folder's."""
+    """Claude Code's settings that can choose the model, lowest precedence first: the user's own, the chat
+    folder's shared and local files, then the administrator's (managed) file and its drop-in folder."""
     user = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    return [user / "settings.json", folder / ".claude" / "settings.json", folder / ".claude" / "settings.local.json"]
+    managed = claude_managed_dir()
+    try:
+        drop_ins = sorted(p for p in (managed / "managed-settings.d").glob("*.json") if not p.name.startswith("."))
+    except OSError:
+        drop_ins = []
+    # managed-settings.json is merged first, then the drop-ins in alphabetical order (later wins)
+    return [user / "settings.json", folder / ".claude" / "settings.json", folder / ".claude" / "settings.local.json",
+            managed / "managed-settings.json", *drop_ins]
 
 
-def _json_keys(paths: list[Path]) -> set[str]:
-    """The top-level keys of Claude Code's settings files. An effort saved per model (`modelSettings`, where
-    /effort saves it) counts as `effortLevel`. A leading byte order mark is skipped."""
-    keys: set[str] = set()
+def claude_managed_dir(platform: str | None = None) -> Path:
+    """Where an administrator puts Claude Code's managed settings (code.claude.com/docs/en/managed-settings,
+    checked 2026-12-08). MDM profiles and the Windows registry are not read."""
+    platform = platform or sys.platform
+    if platform == "darwin":
+        return Path("/Library/Application Support/ClaudeCode")
+    if platform.startswith("win"):
+        return Path(os.environ.get("ProgramFiles") or r"C:\Program Files") / "ClaudeCode"
+    return Path("/etc/claude-code")
+
+
+def _json_files(paths: list[Path]) -> list[tuple[Path, dict]]:
+    """The settings files that read as JSON objects, in the given order. A leading byte order mark is skipped."""
+    out = []
     for p in paths:
         try:
             data = json.loads(p.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
         if isinstance(data, dict):
-            keys |= set(data)
-            per_model = data.get("modelSettings")
-            if isinstance(per_model, dict) and any(isinstance(v, dict) and "effortLevel" in v
-                                                   for v in per_model.values()):
-                keys.add("effortLevel")
-    return keys
+            out.append((p, data))
+    return out
+
+
+FAMILIES = ("opus", "sonnet", "haiku", "fable")
+# In the user's settings file Claude Code ignores a top-level effortLevel for these models and newer ones
+# (settings-reference, effortLevel)
+EFFORT_KEY_IGNORED_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
+
+
+def _model_family(name: str) -> tuple[str | None, tuple[int, int] | None]:
+    """A model name's family (opus, sonnet, haiku, fable) and version when it names one: "claude-opus-4-7"
+    is ("opus", (4, 7)), the alias "opus" is ("opus", None)."""
+    import re  # noqa: PLC0415
+    low = name.lower()
+    fam = next((f for f in FAMILIES if f in low), None)
+    if fam is None:
+        return None, None
+    m = re.search(fam + r"-(\d{1,2})(?:[-.](\d{1,2}))?(?!\d)", low)
+    return fam, ((int(m.group(1)), int(m.group(2) or 0)) if m else None)
+
+
+def _same_model(a: str, b: str) -> bool:
+    fa, fb = _model_family(a)[0], _model_family(b)[0]
+    return a.lower() == b.lower() or (fa is not None and fa == fb)
+
+
+def _user_effort_key_ignored(model: str) -> bool:
+    fam, version = _model_family(model)
+    if fam is None:
+        return False
+    if version is None:  # an alias picks the newest model of its family; a dated old name has no version
+        return not any(c.isdigit() for c in model)
+    return version >= EFFORT_KEY_IGNORED_FROM[fam]
+
+
+def claude_choices(folder: Path) -> tuple[bool, bool]:
+    """Has the user (or their administrator) chosen Claude Code's model, and its effort for the model that will
+    run? Read from the environment, the settings files' `env` blocks, `model`, `effortLevel` and the per-model
+    `modelSettings` (where /effort saves a level)."""
+    paths = claude_settings_files(folder)
+    files = _json_files(paths)
+    env: dict = {}
+    for _, data in files:  # later files take precedence
+        if isinstance(data.get("env"), dict):
+            env.update({k: v for k, v in data["env"].items() if isinstance(v, str)})
+    env.update(os.environ)
+
+    def var(name: str) -> str:
+        return (env.get(name) or "").strip()
+
+    default = var("ANTHROPIC_DEFAULT_MODEL")
+    if default.lower() in IGNORED_DEFAULT_MODELS:
+        default = ""
+    file_model = next((d["model"] for _, d in reversed(files) if isinstance(d.get("model"), str) and d["model"]), "")
+    model = var("ANTHROPIC_MODEL") or file_model or default
+    chose_model = bool(model)
+    running = model or workspace.CLAUDE_MODEL
+    if var("CLAUDE_CODE_EFFORT_LEVEL"):
+        return chose_model, True
+    chose_effort = False
+    for path, data in files:
+        per_model = data.get("modelSettings")
+        if isinstance(per_model, dict) and any(isinstance(v, dict) and "effortLevel" in v and _same_model(k, running)
+                                               for k, v in per_model.items()):
+            chose_effort = True
+        if "effortLevel" in data:
+            ignored = path == paths[0] and _user_effort_key_ignored(running)
+            chose_effort = chose_effort or not ignored
+    return chose_model, chose_effort
 
 
 def _toml_keys(paths: list[Path], user: Path | None = None) -> set[str]:
@@ -419,23 +501,19 @@ def launch_command(app: App, exe: str, intro: str, folder: Path | None = None,
                    remote_name: str | None = None) -> list[str]:
     """The chat app's command. It starts on the top model at high effort, unless the user already chose the
     model or effort another way (for example after /model or /effort saved a default): then that one wins.
-    Claude Code (code.claude.com/docs/en/model-config and settings-reference, checked 2026-12-08): --model wins
-    over ANTHROPIC_MODEL, both over a settings file's `model`, all of them over ANTHROPIC_DEFAULT_MODEL.
-    CLAUDE_CODE_EFFORT_LEVEL wins over --effort, which wins over `effortLevel` and `modelSettings`. Codex
+    Claude Code (code.claude.com/docs/en/model-config, settings, settings-reference and managed-settings,
+    checked 2026-12-08): --model wins over ANTHROPIC_MODEL, both over a settings file's `model` (a managed
+    one too), all of them over ANTHROPIC_DEFAULT_MODEL. CLAUDE_CODE_EFFORT_LEVEL wins over --effort, which wins
+    over `effortLevel` and `modelSettings`. See claude_choices. Codex
     (learn.chatgpt.com/docs/config-file/config-basic): command-line options win over every settings file.
     remote_name (Claude Code only): also open the chat on claude.ai/code under that name (Remote Control)."""
     folder = Path(folder) if folder else Path.cwd()
     cmd = [exe]
     if app.key == "claude":
-        have = _json_keys(claude_settings_files(folder))
-        default = os.environ.get("ANTHROPIC_DEFAULT_MODEL", "").strip()
-        if os.environ.get("ANTHROPIC_MODEL") or (default and default.lower() not in IGNORED_DEFAULT_MODELS):
-            have.add("model")
-        if os.environ.get("CLAUDE_CODE_EFFORT_LEVEL"):
-            have.add("effortLevel")
-        if "model" not in have:
+        chose_model, chose_effort = claude_choices(folder)
+        if not chose_model:
             cmd += ["--model", workspace.CLAUDE_MODEL]
-        if "effortLevel" not in have:
+        if not chose_effort:
             cmd += ["--effort", workspace.CLAUDE_EFFORT]
         if remote_name:
             cmd += ["--remote-control", remote_name]

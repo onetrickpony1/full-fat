@@ -185,6 +185,62 @@ def test_launch_keeps_an_effort_saved_per_model(no_model_env):
     assert apps.launch_command(apps.CLAUDE, "claude", "Hi", folder) == ["claude", "--model", "opus", "Hi"]
 
 
+def claude_cmd(folder):
+    return apps.launch_command(apps.CLAUDE, "claude", "Hi", folder)
+
+
+def test_launch_counts_only_the_saved_effort_of_the_model_that_runs(no_model_env):
+    import json
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    user = no_model_env / "claude-user" / "settings.json"
+    user.write_text(json.dumps({"modelSettings": {"claude-sonnet-5-5": {"effortLevel": "low"}}}))
+    assert claude_cmd(folder) == ["claude", "--model", "opus", "--effort", "high", "Hi"]  # opus runs
+    user.write_text(json.dumps({"model": "sonnet", "modelSettings": {"claude-sonnet-5-5": {"effortLevel": "low"}}}))
+    assert claude_cmd(folder) == ["claude", "Hi"]
+    user.write_text(json.dumps({"model": "haiku", "modelSettings": {"claude-sonnet-5-5": {"effortLevel": "low"}}}))
+    assert claude_cmd(folder) == ["claude", "--effort", "high", "Hi"]
+
+
+def test_launch_ignores_a_user_effort_key_that_claude_ignores(no_model_env):
+    import json
+    folder = no_model_env / "Full Fat"
+    (folder / ".claude").mkdir(parents=True)
+    user = no_model_env / "claude-user" / "settings.json"
+    user.write_text(json.dumps({"effortLevel": "low"}))  # ignored for Opus 5.5, which "opus" starts
+    assert claude_cmd(folder) == ["claude", "--model", "opus", "--effort", "high", "Hi"]
+    user.write_text(json.dumps({"model": "claude-opus-4-7", "effortLevel": "low"}))  # older: applies
+    assert claude_cmd(folder) == ["claude", "Hi"]
+    user.write_text(json.dumps({"model": "claude-sonnet-5-5", "effortLevel": "low"}))
+    assert claude_cmd(folder) == ["claude", "--effort", "high", "Hi"]
+    user.write_text("{}")
+    (folder / ".claude" / "settings.local.json").write_text(json.dumps({"effortLevel": "low"}))  # applies here
+    assert claude_cmd(folder) == ["claude", "--model", "opus", "Hi"]
+
+
+def test_launch_reads_the_env_block_of_claudes_settings(no_model_env):
+    import json
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    user = no_model_env / "claude-user" / "settings.json"
+    user.write_text(json.dumps({"env": {"ANTHROPIC_MODEL": "claude-sonnet-5-5"}}))
+    assert claude_cmd(folder) == ["claude", "--effort", "high", "Hi"]
+    user.write_text(json.dumps({"env": {"CLAUDE_CODE_EFFORT_LEVEL": "low"}}))
+    assert claude_cmd(folder) == ["claude", "--model", "opus", "Hi"]
+
+
+def test_launch_keeps_the_administrators_choice(no_model_env, tmp_path):
+    import json
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    managed = tmp_path / "claude-managed"  # conftest points claude_managed_dir here
+    (managed / "managed-settings.d").mkdir(parents=True)
+    (managed / "managed-settings.json").write_text(json.dumps({"model": "sonnet"}))
+    assert claude_cmd(folder) == ["claude", "--effort", "high", "Hi"]
+    (managed / "managed-settings.d" / "10-effort.json").write_text(json.dumps({"effortLevel": "medium"}))
+    assert claude_cmd(folder) == ["claude", "Hi"]
+
+
 def test_launch_keeps_the_active_codex_profiles_choice(no_model_env):
     folder = no_model_env / "Full Fat"
     folder.mkdir()

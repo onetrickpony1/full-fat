@@ -55,3 +55,6 @@ def isolated_config(tmp_path, monkeypatch, request):
     monkeypatch.setenv("FULL_FAT_CONFIG", str(tmp_path / "ff-config"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
     monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "none")  # never open the real ChatGPT app from a test
+    from full_fat import apps
+    # never read this computer's real managed Claude Code settings
+    monkeypatch.setattr(apps, "claude_managed_dir", lambda platform=None: tmp_path / "claude-managed")

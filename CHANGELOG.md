@@ -43,9 +43,12 @@
   folder's settings, so ChatGPT chats had no JASP tools. Setup and `full-fat doctor` now say what happened and
   which word to change, and setup no longer reports that it is done.
 - **The chat keeps the model and effort you chose.** The Full Fat icon started Claude Code on Opus at high effort
-  although you had chosen a model with `ANTHROPIC_MODEL` or `ANTHROPIC_DEFAULT_MODEL`, an effort with `/effort`
-  or `CLAUDE_CODE_EFFORT_LEVEL`, or a model in a settings file that starts with a byte order mark. Codex got its
-  model the same way although an older Codex's active profile chose one. Full Fat now leaves those choices alone.
+  although you had chosen a model with `ANTHROPIC_MODEL` or `ANTHROPIC_DEFAULT_MODEL` (also in a settings file's
+  `env` block), an effort with `/effort` or `CLAUDE_CODE_EFFORT_LEVEL`, or a model in a settings file that starts
+  with a byte order mark, and although your administrator's settings chose them. Codex got its model the same way
+  although an older Codex's active profile chose one. Full Fat now leaves those choices alone. An effort saved
+  only for another model, or one Claude Code itself ignores for the model that starts, no longer stops Full Fat
+  from asking for high effort.
 - **The JASP tools start when uv was installed to its own folder.** If uv's installer put uv in the folder named by
   `UV_INSTALL_DIR`, `CARGO_DIST_FORCE_INSTALL_DIR`, `UV_UNMANAGED_INSTALL`, `XDG_BIN_HOME` or next to
   `XDG_DATA_HOME`, and that folder was not on PATH yet, setup wrote a bare `uvx` and the chat's JASP tools failed
