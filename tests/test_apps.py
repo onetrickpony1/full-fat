@@ -282,6 +282,27 @@ def test_claude_managed_dir_per_system(monkeypatch):
     assert real("win32") == Path(r"C:\Program Files") / "ClaudeCode"
 
 
+def test_an_alias_takes_a_saved_effort_of_a_newer_version(no_model_env, monkeypatch):
+    import json
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    user = no_model_env / "claude-user" / "settings.json"
+    # the alias moved on to Opus 6 before ALIAS_VERSIONS was updated; /effort saved under the new name
+    user.write_text(json.dumps({"modelSettings": {"claude-opus-6": {"effortLevel": "low"}}}))
+    assert claude_cmd(folder) == ["claude", "--model", "opus", "Hi"]
+    assert not apps._same_model("opus", "claude-opus-4-7") and not apps._same_model("opus", "claude-sonnet-6")
+    assert apps._same_model("opusplan", "claude-sonnet-5-5") and apps._same_model("opusplan", "claude-opus-5-5")
+
+
+def test_opusplan_runs_models_whose_user_effort_key_is_ignored(no_model_env):
+    import json
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    user = no_model_env / "claude-user" / "settings.json"
+    user.write_text(json.dumps({"model": "opusplan", "effortLevel": "low"}))
+    assert claude_cmd(folder) == ["claude", "--effort", "high", "Hi"]
+
+
 def test_launch_keeps_the_active_codex_profiles_choice(no_model_env):
     folder = no_model_env / "Full Fat"
     folder.mkdir()

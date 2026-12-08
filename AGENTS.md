@@ -220,8 +220,10 @@ What CI proves, and only this:
   selector counts, which Codex before 0.134 reads) and, for Claude, no `ANTHROPIC_MODEL`,
   `ANTHROPIC_DEFAULT_MODEL` or `CLAUDE_CODE_EFFORT_LEVEL` does, in the environment or a settings file's `env`
   block (`apps.claude_choices`). Claude's effort counts only for the model that will run: a `modelSettings`
-  entry of its family, or an `effortLevel` that Claude applies to it (in the user's file Claude ignores it for
-  Opus, Sonnet and Haiku 5.5, Fable 5.2 and newer). Managed settings are read from the system folder
+  entry of the same family and version (an alias such as `opus` stands for `apps.ALIAS_VERSIONS` or newer,
+  `opusplan` for Opus and Sonnet; `pytest -m network` checks that table against Claude Code's model page), or
+  an `effortLevel` that Claude applies to it (in the user's file Claude ignores it for Opus, Sonnet and Haiku
+  5.5, Fable 5.2 and newer). Managed settings are read from the system folder
   (`apps.claude_managed_dir`, file and `managed-settings.d`), not from MDM profiles or the registry. The order
   of precedence is in the docstrings, with the pages it was checked against. Values an earlier Full Fat wrote
   are removed on rerun.

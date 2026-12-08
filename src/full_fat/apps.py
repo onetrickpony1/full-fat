@@ -413,32 +413,51 @@ FAMILIES = ("opus", "sonnet", "haiku", "fable")
 EFFORT_KEY_IGNORED_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
 
 
-# The version each alias ("opus", "sonnet", ...) starts now (model-config, checked 2026-12-08). Move these with
-# Claude Code's newest models.
+# The version each alias ("opus", "sonnet", ...) starts now on Anthropic's own service (model-config, checked
+# 2026-12-08; tests/test_network.py checks it). Move these with Claude Code's newest models.
 ALIAS_VERSIONS = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
+# Aliases that run more than one family: opusplan plans with opus and works with sonnet
+ALIAS_FAMILIES = {"opusplan": ("opus", "sonnet")}
+
+
+def _alias(name: str) -> str:
+    """The alias a model name is ("opus", "opusplan", ...), without a "[1m]" suffix, or ""."""
+    import re  # noqa: PLC0415
+    low = re.sub(r"\[[^\]]*\]$", "", name.strip().lower())  # "[1m]": the same model with a longer context
+    return low if low in ALIAS_VERSIONS or low in ALIAS_FAMILIES else ""
 
 
 def _model_family(name: str) -> tuple[str | None, tuple[int, int] | None]:
     """A model name's family (opus, sonnet, haiku, fable) and version: "claude-opus-4-7" and a provider's
     "us.anthropic.claude-opus-4-7-v1:0" are ("opus", (4, 7)), the alias "opus" (also "opus[1m]") is the version
-    it starts now, and a name without a readable version (an old dated one) is (family, None)."""
+    it starts now, "opusplan" is Opus's, and a name without a readable version (an old dated one) is (family,
+    None)."""
     import re  # noqa: PLC0415
-    low = re.sub(r"\[[^\]]*\]$", "", name.strip().lower())  # "[1m]": the same model with a longer context
+    alias = _alias(name)
+    if alias:
+        fam = ALIAS_FAMILIES.get(alias, (alias,))[0]
+        return fam, ALIAS_VERSIONS[fam]
+    low = name.strip().lower()
     fam = next((f for f in FAMILIES if f in low), None)
     if fam is None:
         return None, None
-    if low == fam:
-        return fam, ALIAS_VERSIONS[fam]
     m = re.search(fam + r"-(\d{1,2})(?:[-.](\d{1,2}))?(?!\d)", low)
     return fam, ((int(m.group(1)), int(m.group(2) or 0)) if m else None)
 
 
 def _same_model(a: str, b: str) -> bool:
-    """Is a `modelSettings` key the model that runs? Same family and version; only when neither name has a
-    readable version, the same family."""
+    """Is a `modelSettings` key (b) the model that runs (a)? Same family and version; only when neither name has
+    a readable version, the same family. An alias also takes any newer version of its family, so a level /effort
+    saves after the alias moved on still counts before ALIAS_VERSIONS is updated."""
     (fa, va), (fb, vb) = _model_family(a), _model_family(b)
     if fa is None or fb is None:
         return a.strip().lower() == b.strip().lower()
+    for x, y in ((a, b), (b, a)):
+        alias = _alias(x)
+        if alias:
+            fams = ALIAS_FAMILIES.get(alias, (alias,))
+            fy, vy = _model_family(y)
+            return fy in fams and vy is not None and vy >= ALIAS_VERSIONS[fy]
     if va is not None and vb is not None:
         return fa == fb and va == vb
     return fa == fb and va is None and vb is None

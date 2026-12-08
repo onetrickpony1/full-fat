@@ -28,6 +28,10 @@
   and trusted the folder as typed (`a/../real/Full Fat`, or a path through a link such as macOS `/tmp`), while
   Codex sees the real folder, so it could ask to trust the folder again. Setup now records and trusts the real
   path. On Windows it only takes out the `..` (a mapped or subst drive keeps its letter).
+- **An effort you saved with `/effort` keeps counting after Claude Code moves an alias to a newer model.** The
+  Full Fat icon asked for high effort again when `opus` or `sonnet` had moved on and your saved level was for the
+  newer model, and with `opusplan` it ignored that Claude Code skips your own top-level effort setting for the
+  models it runs. Both now follow what Claude Code does.
 - **Ctrl+C at "Press Enter to close this window" no longer says "Stopped".** After the ChatGPT app opened, closing
   the window that way printed a message suggesting something had gone wrong and exited with an error code. It
   now ends with a clean exit. (Windows may still ask "Terminate batch job (Y/N)?" itself.)

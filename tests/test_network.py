@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from full_fat import connector, workspace
+from full_fat import apps, connector, workspace
 from full_fat.prompts import load_prompts
 
 
@@ -82,3 +82,32 @@ def test_jasp_mcp_pull_request_still_open(number, what):
     assert pr.get("state") == "open", (
         f"jasp-mcp pull request #{number} was closed without being merged: decide what to do about the pin "
         "(see AGENTS.md, jasp-mcp section).")
+
+
+def _page(url):
+    """A web page's text. Skips the test when the site can't be reached, except in CI."""
+    req = urllib.request.Request(url, headers={"User-Agent": "full-fat-tests"})  # Python's own name gets a 403
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError:
+        raise  # the site answered with an error: never a skip
+    except (urllib.error.URLError, OSError) as e:
+        if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
+            raise
+        pytest.skip(f"{url} can't be reached: {type(e).__name__}")
+
+
+@pytest.mark.network
+def test_claude_aliases_still_start_the_versions_full_fat_knows():
+    # apps.ALIAS_VERSIONS decides which saved effort counts for "opus", "sonnet" and so on. When Claude Code
+    # moves an alias to a newer model, this fails so the table gets updated.
+    import re
+    text = _page("https://code.claude.com/docs/en/model-config.md")
+    row = re.search(r"^\| Anthropic API \| Opus ([\d.]+) \| Sonnet ([\d.]+) \| Haiku ([\d.]+) \|", text, re.M)
+    assert row, "the table of what opus, sonnet and haiku start is gone or changed shape"
+    fable = re.search(r"the `fable` alias resolves to .*? Fable ([\d.]+) everywhere else", text)
+    assert fable, "the sentence on what fable starts is gone or changed shape"
+    found = dict(zip(("opus", "sonnet", "haiku", "fable"), (*row.groups(), fable.group(1))))
+    want = {k: ".".join(map(str, v)).removesuffix(".0") for k, v in apps.ALIAS_VERSIONS.items()}
+    assert found == want
