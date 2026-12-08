@@ -615,6 +615,28 @@ def test_uninstall_keeps_a_codex_settings_file_the_user_made(env, monkeypatch):
     assert cfg.exists() and cfg.read_text() == ""
 
 
+def test_uninstall_keeps_a_backup_full_fat_did_not_make(env, monkeypatch):
+    tmp_path, conf = env
+    home = apps.codex_home()
+    home.mkdir()
+    backup = home / "config.toml.before-full-fat"
+    backup.write_text("")  # the user's own file of that name
+    assert cli.main(codex_setup_args(tmp_path, conf, monkeypatch)) == 0
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert backup.exists() and not (home / "config.toml").exists()
+
+
+def test_uninstall_removes_the_backup_full_fat_made_of_its_own_file(env, monkeypatch):
+    tmp_path, conf = env
+    args = codex_setup_args(tmp_path, conf, monkeypatch)
+    assert cli.main(args) == 0
+    args[args.index("--dir") + 1] = str(tmp_path / "ws2")
+    assert cli.main(args) == 0
+    assert (apps.codex_home() / "config.toml.before-full-fat").exists()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not apps.codex_home().exists()
+
+
 def test_uninstall_keeps_a_codex_folder_that_is_not_empty(env, monkeypatch):
     tmp_path, conf = env
     assert cli.main(codex_setup_args(tmp_path, conf, monkeypatch)) == 0

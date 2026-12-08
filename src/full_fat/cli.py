@@ -275,6 +275,8 @@ def cmd_setup(a, ui: UI) -> int:
     if "codex" in keys and not a.no_trust:
         made_config = not os.path.lexists(apps.codex_home() / "config.toml")
         made_home = not os.path.lexists(apps.codex_home())
+        backup = apps.codex_home() / "config.toml.before-full-fat"
+        made_backup = not os.path.lexists(backup)
         r = apps.trust_codex_folder(folder)
         if r == "added":
             # every folder whose trust entry Full Fat added, so uninstall removes them all
@@ -282,6 +284,8 @@ def cmd_setup(a, ui: UI) -> int:
             made = {"codex_config_made": True} if made_config else {}
             if made_home:
                 made["codex_home_made"] = True
+            if made_backup and os.path.lexists(backup):  # this run made the backup, so it is Full Fat's
+                made["codex_backup_made"] = True
             state.save({"codex_trust_added": added, **made})
             ui.ok("Codex trusts the chat folder, so it uses the folder's settings.")
         elif r == "already":
@@ -858,7 +862,7 @@ def cmd_uninstall(a, ui: UI) -> int:
         ui.say("  Full Fat's files in earlier chat folders are left as they are: "
                + ", ".join(str(keep(x)) for x in earlier))
     if st.get("codex_config_made") and apps.remove_empty_codex_config(
-            trusted, bool(st.get("codex_home_made"))):
+            trusted, bool(st.get("codex_home_made")), bool(st.get("codex_backup_made"))):
         ui.ok("Removed Codex's settings file, which Full Fat had made and which is empty now.")
     if trusted:
         backup = apps.codex_home() / "config.toml.before-full-fat"
