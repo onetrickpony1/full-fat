@@ -309,7 +309,9 @@ def test_desktop_entry_follows_the_specification(name):
     assert _unescape(v["Icon"]) == f"/home/u/{name}/full-fat.png"
 
 
-@pytest.mark.skipif(not shutil.which("desktop-file-validate"), reason="needs desktop-file-validate")
+@pytest.mark.skipif(sys.platform in ("win32", "darwin")
+                    or not shutil.which("desktop-file-validate") and not os.environ.get("CI"),
+                    reason="needs desktop-file-validate (CI installs it, so there it must run)")
 def test_desktop_entry_passes_desktop_file_validate(tmp_path):
     for i, name in enumerate(ODD_NAMES):
         f = tmp_path / f"full-fat-{i}.desktop"
@@ -320,17 +322,19 @@ def test_desktop_entry_passes_desktop_file_validate(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform in ("win32", "darwin") or not shutil.which("gio"), reason="needs Linux and gio")
-@pytest.mark.parametrize("name", ODD_NAMES)
+@pytest.mark.parametrize("name", ODD_NAMES + ["%prog dir"])
 def test_desktop_entry_starts_in_the_folder_with_glib(tmp_path, name):
     folder = tmp_path / name
     folder.mkdir()
-    record = tmp_path / "record.py"
+    record = folder / "record.py"  # a program path with the odd name too
     seen = tmp_path / "seen.json"
     record.write_text("import json, os, sys\n"
                       "open(sys.argv[1] + '.tmp', 'w').write(json.dumps([os.getcwd()] + sys.argv[2:]))\n"
                       "os.replace(sys.argv[1] + '.tmp', sys.argv[1])\n")
     entry = tmp_path / "full-fat-check.desktop"
-    text = launcher.linux_entry([sys.executable, str(record), str(seen)], folder)
+    record.write_text(f"#!{sys.executable}\n" + record.read_text())
+    record.chmod(0o755)
+    text = launcher.linux_entry([str(record), str(seen)], folder)
     entry.write_text(text.replace("Terminal=true", "Terminal=false"), encoding="utf-8")  # no terminal window
     r = subprocess.run(["gio", "launch", str(entry)], capture_output=True, text=True, timeout=30,
                        stdin=subprocess.DEVNULL)
@@ -345,3 +349,8 @@ def test_desktop_entry_starts_in_the_folder_with_glib(tmp_path, name):
 def test_a_launcher_is_labelled_by_its_name():
     assert launcher.label("/d/Full Fat 2.lnk") == "Full Fat 2" and launcher.label("/d/Full Fat.command") == "Full Fat"
     assert launcher.label("/a/full-fat.desktop") == "Full Fat" and launcher.label("/a/full-fat-3.desktop") == "Full Fat 3"
+
+
+def test_a_program_path_with_a_percent_sign_goes_through_sh():
+    args = desktop_exec_args(launcher.desktop_exec(["/home/u/100% x/full-fat", "launch"]))
+    assert args == ["/bin/sh", "-c", 'exec "$0" "$@"', "/home/u/100% x/full-fat", "launch"]

@@ -135,7 +135,10 @@ def _desktop_quote(s: str) -> str:
 
 def desktop_exec(args: list[str]) -> str:
     """The value of Exec=: each argument quoted, then the whole line escaped as a string, then % doubled (a
-    single % starts a field code such as %f)."""
+    single % starts a field code such as %f). GLib looks for the program before it turns %% into %, so a
+    program whose path has a % is started through sh, where the path is an ordinary argument."""
+    if "%" in args[0]:
+        args = ["/bin/sh", "-c", 'exec "$0" "$@"', *args]
     return _desktop_string(" ".join(_desktop_quote(c) for c in args)).replace("%", "%%")
 
 

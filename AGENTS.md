@@ -284,10 +284,11 @@ false.
   (PNGs, `.ico`, `.icns`), which ships as package data. Linux: hicolor PNGs, `Icon=` is the absolute path of
   the 256 one. `Exec=`, `Path=` and `Icon=` follow the Desktop Entry Specification's quoting and string escapes
   (`launcher.desktop_exec`); the tests start entries for odd folder names with `gio launch` and run
-  `desktop-file-validate` when they are installed. Don't parse `Exec=` with `shlex` (shell rules differ). Windows: `Full Fat.lnk` on the Desktop (PowerShell WScript.Shell, paths passed as environment
-  variables) opening `Full Fat.cmd` and the `.ico` in `state.config_dir()`; `.cmd` on the Desktop if that
-  fails. macOS: NSWorkspace `setIcon` through `osascript -l JavaScript`, which nobody has seen work on a real
-  Mac yet (CI only prints the file's extended attributes).
+  `desktop-file-validate` (CI installs it on Linux). Don't parse `Exec=` with `shlex` (shell rules differ).
+  Windows: `Full Fat.lnk` on the Desktop (PowerShell WScript.Shell, paths passed as environment variables) opening
+  `Full Fat.cmd` and the `.ico` in `state.config_dir()`; `.cmd` on the Desktop if that fails. macOS: NSWorkspace
+  `setIcon` through `osascript -l JavaScript`, which nobody has seen work on a real Mac yet (CI only prints the
+  file's extended attributes).
 - `prompts.py`: download and C++ string literal parsing. `workspace.py`: the chat folder. `apps.py`: Claude Code
   and Codex. `launcher.py`: the Full Fat icon. `state.py`: Full Fat's own folder (answers, backups).
 

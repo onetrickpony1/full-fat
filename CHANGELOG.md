@@ -83,7 +83,8 @@
   it were not recorded, so uninstall left them behind. Setup now records each picture as soon as it is written.
 - **The Linux icon works for chat folders with unusual names.** With `"`, `$` or a backtick in the folder's
   name, the desktop refused to open the icon. With `%` it opened the wrong folder, and with a backslash the
-  chat could not start in the folder. The icon now follows the desktop entry rules for every name.
+  chat could not start in the folder. The icon now follows the desktop entry rules for every name, also when
+  Full Fat itself is installed in a folder with `%` in its name.
 - **Setup names the icon to double-click, and where it is.** It always said to double-click "Full Fat" on your
   Desktop, also when the icon was called "Full Fat 2" or when there was no Desktop folder and the icon was only
   in the apps menu. It now gives the icon's real name and place, and on Linux also points to the apps menu. A
