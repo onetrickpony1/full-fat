@@ -20,7 +20,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   Full Fat reads their exit codes (`claude auth status`, `codex login status`), and from Claude's status only
   the kind of sign-in (`authMethod`, `apiProvider`), never names, emails or tokens.
 - **Never wipe user files.** A rerun merges `.mcp.json` and `.claude/settings.json`, and keeps an edited text file
-  as `<name>.old-<date>`. `.full-fat.json` holds the hashes of what Full Fat wrote. Folders made by the old
+  as `<name>.old-<date>`. `.full-fat.json` holds the hashes of what Full Fat wrote. A rerun keeps listing
+  `CLAUDE.md` while it is Full Fat's, and deletes listed files it no longer writes (a dropped persona,
+  `/annotate`) only while their bytes still match. Folders made by the old
   `setup.sh` (no manifest) are recognised by `workspace.MARKERS`. Uninstall touches only a folder with a
   manifest, deletes only listed files whose hash still matches, then the folders it made if they are empty.
   Questions that delete or install take closed input as No (`ui.yes_no(on_eof=False)`).

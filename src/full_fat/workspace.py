@@ -13,8 +13,9 @@ Generated files and what each is for:
 - jasp/: the downloaded prompts and where they came from (source.txt).
 - .full-fat.json: what Full Fat wrote, so a rerun can tell your own changes from its own files.
 
-A rerun never deletes anything. JSON settings are merged. A text file you changed is kept next to the new
-one as <name>.old-<date>.
+A rerun never deletes your files. JSON settings are merged. A text file you changed is kept next to the new
+one as <name>.old-<date>. Full Fat's own files that a rerun no longer writes (a persona JASP dropped) are
+deleted only while they are exactly as Full Fat wrote them.
 """
 
 from __future__ import annotations
@@ -289,6 +290,7 @@ def annotate_md(prompts: Prompts) -> str | None:
 class Result:
     written: list[str] = field(default_factory=list)
     kept_old: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
 
 
 def _load_json(path: Path, result: Result, stamp: str) -> dict:
@@ -356,8 +358,11 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
 
     write_text("AGENTS.md", agents_md(prompts, persona))
     claude_md = folder / "CLAUDE.md"
-    if claude_md.exists() and "@AGENTS.md" in claude_md.read_text(encoding="utf-8", errors="replace"):
-        pass  # yours or ours: either way it already pulls in AGENTS.md
+    cur_claude = claude_md.read_text(encoding="utf-8", errors="replace") if claude_md.is_file() else None
+    if cur_claude is not None and "@AGENTS.md" in cur_claude:
+        # yours or ours: either way it already pulls in AGENTS.md. Ours stays in the manifest.
+        if old_hashes.get("CLAUDE.md") == sha(cur_claude) or cur_claude == template("claude-md.txt"):
+            new_hashes["CLAUDE.md"] = sha(cur_claude)
     else:
         write_text("CLAUDE.md", template("claude-md.txt"))
     ann = annotate_md(prompts)
@@ -390,9 +395,41 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     new_hashes[".claude/settings.json"] = sha(_json_text(merged))
     new_hashes[".mcp.json"] = sha(_json_text(mcp))
 
+    # Full Fat's files from an earlier run that this run no longer writes (a persona JASP dropped, the /annotate
+    # command): deleted while they are exactly as Full Fat wrote them. A changed one is yours now and stays.
+    for rel, digest in old_hashes.items():
+        if rel in new_hashes or not isinstance(digest, str):
+            continue
+        path = folder / rel
+        if _inside(folder, path) and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
+            path.unlink()
+            result.removed.append(rel)
+            _remove_empty_parents(folder, path)
+
     _write_json(manifest_path, {"full_fat": __version__, "jasp_ref": prompts.ref, "persona": persona,
                                 "careful": careful, "host": host, "port": port, "files": new_hashes})
     return result
+
+
+def _inside(folder: Path, path: Path) -> bool:
+    """A real file (not a link) below the folder."""
+    try:
+        return path.is_file() and not path.is_symlink() and folder.resolve() in path.resolve().parents
+    except OSError:
+        return False
+
+
+def _remove_empty_parents(folder: Path, path: Path) -> None:
+    """Remove the folders between the file and the chat folder that are empty now, deepest first."""
+    for d in path.parents:
+        if d == folder or folder not in d.parents:
+            return
+        try:
+            if d.is_symlink() or any(d.iterdir()):
+                return
+            d.rmdir()
+        except OSError:
+            return
 
 
 def _json_text(data: dict) -> str:

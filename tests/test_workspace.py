@@ -280,3 +280,27 @@ def test_guidance_on_a_busy_jasp():
     assert "Don't call it again in a loop." in env
     assert "Try again" not in env  # vanished tools: ask for "continue" instead of retrying blindly
     assert 'Tell the user that JASP was busy and ask them to send "continue".' in env
+
+
+def test_rerun_keeps_claude_md_in_the_manifest(tmp_path, p):
+    build(tmp_path, p)
+    build(tmp_path, p)
+    files = json.loads((tmp_path / ".full-fat.json").read_text())["files"]
+    assert files["CLAUDE.md"] == workspace.sha("@AGENTS.md\n")
+
+
+def test_rerun_removes_full_fats_files_it_no_longer_writes(tmp_path, p):
+    build(tmp_path, p)
+    (tmp_path / "jasp/personas/socrates.md").write_text("my own Socrates\n")
+    del p.personas["evelyn"], p.personas["socrates"]
+    p.annotate = None
+    res = build(tmp_path, p)
+    assert not (tmp_path / "jasp/personas/evelyn.md").exists()
+    assert not (tmp_path / ".claude/commands/annotate.md").exists()
+    assert not (tmp_path / "jasp/annotate-prompt.md").exists()
+    assert not (tmp_path / ".claude/commands").exists()
+    # changed by the user: kept, and no longer Full Fat's
+    assert (tmp_path / "jasp/personas/socrates.md").read_text() == "my own Socrates\n"
+    files = json.loads((tmp_path / ".full-fat.json").read_text())["files"]
+    assert "jasp/personas/socrates.md" not in files and "jasp/personas/evelyn.md" not in files
+    assert "jasp/personas/evelyn.md" in res.removed

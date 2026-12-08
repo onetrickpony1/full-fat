@@ -508,6 +508,24 @@ def test_uninstall_with_closed_input_does_nothing(env):
     assert (tmp_path / "ws" / "AGENTS.md").exists() and state.state_file().exists()
 
 
+def test_setup_twice_then_uninstall_leaves_nothing(env, fake_github):
+    # the second run drops a persona and the annotation prompt: their old files must not be left behind
+    tmp_path, conf = env
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    for key, text in list(fake_github.items()):
+        if key[1] == prompts.PERSONAS:
+            fake_github[key] = json.dumps([x for x in json.loads(text) if x["id"] != "e1"])
+        elif key[1] == prompts.SETTINGS:
+            fake_github[key] = "\n".join(ln for ln in text.split("\n") if "aiAnnotationPrompt" not in ln
+                                         and not ln.strip().startswith(('"Second', '/*')))
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    ws = tmp_path / "ws"
+    assert not (ws / "jasp/personas/evelyn.md").exists()
+    assert not (ws / ".claude/commands/annotate.md").exists()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not ws.exists(), sorted(str(p.relative_to(ws)) for p in ws.rglob("*"))
+
+
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
 def test_uninstall_counts_and_keeps_links(env, capsys):
     tmp_path, conf = env

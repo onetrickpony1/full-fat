@@ -101,6 +101,10 @@
   second Linux icon now shows its own name ("Full Fat 2"), so two icons no longer share a label.
 - **Uninstall leaves a link alone.** If a recorded Full Fat icon had been replaced by a link to a file that
   looked like Full Fat's, uninstall deleted the link. It now removes only real files.
+- **Uninstall no longer leaves files behind after setup ran more than once.** Running setup again forgot
+  `CLAUDE.md`, and a persona or `/annotate` command that the newer JASP no longer has, so uninstall left them
+  and the chat folder. Setup now keeps track of them, and removes its own files that it no longer writes
+  (unless you changed them).
 
 ## 0.1.0 - 2026-11-23
 
