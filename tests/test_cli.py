@@ -545,6 +545,36 @@ def test_uninstall_keeps_the_users_own_settings_entries(env, capsys):
         capsys.readouterr().out.split())
 
 
+def test_uninstall_removes_the_trust_entries_for_every_chat_folder(env, monkeypatch):
+    # Codex had no settings file before Full Fat: uninstall leaves none, also after setup moved folders
+    tmp_path, conf = env
+    codex = tmp_path / "bin" / "codex"
+    codex.write_text("")
+    monkeypatch.setenv("FULL_FAT_CODEX", str(codex))
+    monkeypatch.setattr(apps, "codex_folder_problem", lambda exe, folder: None)
+    cfg = apps.codex_home() / "config.toml"
+    args = [a for a in setup_args(tmp_path, conf) if a != "claude"]
+    args[args.index("--app") + 1:args.index("--app") + 1] = ["codex"]
+    assert cli.main(args) == 0
+    second = list(args)
+    second[second.index("--dir") + 1] = str(tmp_path / "ws2")
+    assert cli.main(second) == 0
+    assert str(tmp_path / "ws") in cfg.read_text() and str(tmp_path / "ws2") in cfg.read_text()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert not cfg.exists()
+
+
+def test_uninstall_reads_an_older_single_trust_entry(env):
+    tmp_path, conf = env
+    cfg = apps.codex_home() / "config.toml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text('model = "x"\n')
+    assert apps.trust_codex_folder(tmp_path / "ws") == "added"
+    state.save({"codex_trust_added": str(tmp_path / "ws")})  # how Full Fat 0.1.0 recorded it
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert cfg.read_text() == 'model = "x"\n'
+
+
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
 def test_uninstall_counts_and_keeps_links(env, capsys):
     tmp_path, conf = env

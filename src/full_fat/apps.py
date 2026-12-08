@@ -293,6 +293,18 @@ def untrust_codex_folder(folder: str) -> str:
     return "removed"
 
 
+def remove_empty_codex_config() -> bool:
+    """Delete ~/.codex/config.toml if it holds nothing (only for a file Full Fat made: the caller checks)."""
+    cfg = codex_home() / "config.toml"
+    try:
+        if cfg.is_symlink() or not cfg.is_file() or read_keep(cfg).strip():
+            return False
+        cfg.unlink()
+        return True
+    except OSError:
+        return False
+
+
 def _without(data: dict, folder: str) -> dict:
     out = dict(data)
     projects = {k: v for k, v in (out.get("projects") or {}).items() if k != folder}

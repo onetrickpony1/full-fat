@@ -40,8 +40,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   entry for that folder, the file is UTF-8 (a leading BOM is kept) and parses, `projects` is a table of tables and
   the new text parses too. Any other shape, a trust level that is not "trusted" or "untrusted", or a file that
   can't be written is left untouched (`skipped`, with a plain message), never a crash. Never touch other
-  entries. Uninstall removes exactly the block Full Fat appended (state key `codex_trust_added`) and restores the
-  file (a blank last line may be lost). Claude Code has no supported trust setting, so don't edit `~/.claude.json`.
+  entries. Uninstall removes exactly the blocks Full Fat appended and restores the file (a blank last line may be
+  lost): state key `codex_trust_added` lists every folder it trusted (Full Fat 0.1.0 stored one string, read as a
+  list of one). When setup made `config.toml` itself (`codex_config_made`), uninstall deletes it if nothing is
+  left in it. Claude Code has no supported trust setting, so don't edit `~/.claude.json`.
 - **The chat folder's name has a space** (`Full Fat`). Quote it in every script and command, and wrap paths in
   `ui.keep()` in messages, or the line wrapping splits them.
 - **Launchers are only removed or replaced if the state key `launchers` records them** and they still hold

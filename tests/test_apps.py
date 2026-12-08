@@ -442,3 +442,13 @@ def test_install_line_uses_wget_when_curl_is_missing(tmp_path, monkeypatch):
     (bin1 / "wget").unlink()
     (bin1 / "curl").unlink()
     assert apps.posix_line(apps.CLAUDE) == apps.CLAUDE.install_posix
+
+
+def test_untrust_deletes_a_config_full_fat_made_only_while_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    cfg = tmp_path / "config.toml"
+    assert apps.trust_codex_folder(tmp_path / "Full Fat") == "added"
+    assert apps.untrust_codex_folder(str(tmp_path / "Full Fat")) == "removed"
+    assert apps.remove_empty_codex_config() and not cfg.exists()
+    cfg.write_text('model = "x"\n')  # Codex or the user wrote something since: kept
+    assert not apps.remove_empty_codex_config() and cfg.read_text() == 'model = "x"\n'

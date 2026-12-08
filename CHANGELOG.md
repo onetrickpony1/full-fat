@@ -109,6 +109,10 @@
   to these files, but uninstall deleted them whole, with your own servers, hooks and rules in them. Uninstall
   now takes out only Full Fat's entries, keeps any of its values you changed, and deletes a file only when
   nothing of yours is left in it.
+- **Uninstall removes Codex's trust entry for every chat folder.** After setup with a second chat folder
+  (`--dir`), uninstall removed only the last folder's entry from Codex's settings, and when you had no Codex
+  settings before, it left an empty settings file. It now removes the entry for each folder Full Fat trusted,
+  and deletes the settings file it made if nothing else is in it.
 
 ## 0.1.0 - 2026-11-23
 

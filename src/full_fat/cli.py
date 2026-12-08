@@ -269,9 +269,12 @@ def cmd_setup(a, ui: UI) -> int:
     connector_ok = warm_connector(folder, ui)
 
     if "codex" in keys and not a.no_trust:
+        made_config = not os.path.lexists(apps.codex_home() / "config.toml")
         r = apps.trust_codex_folder(folder)
         if r == "added":
-            state.save({"codex_trust_added": str(folder)})
+            # every folder whose trust entry Full Fat added, so uninstall removes them all
+            added = [x for x in trusted_folders(st) if x != str(folder)] + [str(folder)]
+            state.save({"codex_trust_added": added, **({"codex_config_made": True} if made_config else {})})
             ui.ok("Codex trusts the chat folder, so it uses the folder's settings.")
         elif r == "already":
             ui.ok("Codex already trusts the chat folder.")
@@ -805,6 +808,14 @@ def remove_chat_folder(folder: Path, ui: UI) -> None:
         ui.ok(f"Removed {keep(folder)}")
 
 
+def trusted_folders(st: dict) -> list[str]:
+    """The folders whose Codex trust entry Full Fat added. Full Fat 0.1.0 kept only the last one, as a string."""
+    v = st.get("codex_trust_added")
+    if isinstance(v, str):
+        return [v] if v else []
+    return [x for x in v if isinstance(x, str) and x] if isinstance(v, list) else []
+
+
 def cmd_uninstall(a, ui: UI) -> int:
     st = state.load()
     folder = _workspace_from(a, st)
@@ -824,13 +835,17 @@ def cmd_uninstall(a, ui: UI) -> int:
             return 1
     if changes:
         ui.ok("JASP's connection for chats is back to how it was before Full Fat.")
-    trusted = st.get("codex_trust_added")
-    if trusted:
-        r = apps.untrust_codex_folder(trusted)
+    trusted = trusted_folders(st)
+    for folder_added in trusted:
+        r = apps.untrust_codex_folder(folder_added)
         if r == "removed":
-            ui.ok("Removed the trust entry Full Fat had added for Codex.")
+            ui.ok(f"Removed the Codex trust entry Full Fat had added for {keep(folder_added)}.")
         elif r == "left":
-            ui.say(f"  Codex's trust entry for {keep(trusted)} was left in {keep(apps.codex_home() / 'config.toml')}.")
+            ui.say(f"  Codex's trust entry for {keep(folder_added)} was left in "
+                   f"{keep(apps.codex_home() / 'config.toml')}.")
+    if st.get("codex_config_made") and apps.remove_empty_codex_config():
+        ui.ok("Removed Codex's settings file, which Full Fat had made and which is empty now.")
+    if trusted:
         backup = apps.codex_home() / "config.toml.before-full-fat"
         if backup.exists():
             ui.say(f"  Codex's settings from before Full Fat are kept in {keep(backup)}")

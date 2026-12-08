@@ -57,7 +57,7 @@ def test_uninstall_with_default_folder(home):
     made = [Path(x) for x in state.load()["launchers"]]
     assert cli.main(["uninstall", "--yes"]) == 0
     assert not (h / "Full Fat").exists() and not any(p.exists() for p in made)
-    assert "projects" not in tomllib.loads((Path(os.environ["CODEX_HOME"]) / "config.toml").read_text())
+    assert not (Path(os.environ["CODEX_HOME"]) / "config.toml").exists()  # Full Fat made it, so it goes
 
 
 def earlier_icon(h, name="Earlier name.desktop", text="[Desktop Entry]\nComment=Chat about JASP (Full Fat)\n"):
