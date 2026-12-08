@@ -292,12 +292,39 @@ def pick_persona(wanted: str | None, p: prompts.Prompts, ui: UI) -> str:
 
 # ---------------------------------------------------------------------------- setup
 
+def folder_problem(folder: Path) -> str | None:
+    """Why Full Fat can't write the chat folder there, in plain words: a file at that path, or a folder it may
+    not write in or make."""
+    if os.path.lexists(folder) and not folder.is_dir():
+        return f"{keep(folder)} is a file, not a folder."
+    have = folder
+    while not os.path.lexists(have) and have.parent != have:
+        have = have.parent
+    if not have.is_dir():
+        return f"Full Fat can't make {keep(folder)}: {keep(have)} is a file, not a folder."
+    if not os.access(have, os.W_OK | os.X_OK):
+        return (f"Full Fat may not write in {keep(folder)}." if have == folder else
+                f"Full Fat may not make {keep(folder)}: you can't write in {keep(have)}.")
+    return None
+
+
+def check_folder(folder: Path, ui: UI) -> bool:
+    problem = folder_problem(folder)
+    if problem:
+        ui.problem(problem)
+        ui.say("  Choose another chat folder with --dir and run Full Fat again.")
+        return False
+    return True
+
+
 def cmd_setup(a, ui: UI) -> int:
     st = state.load()
     folder = _workspace_from(a, st)
     careful = st.get("careful", False) if a.careful is None else a.careful
     ui.say("Full Fat sets up a chat with Claude or ChatGPT that can see and work with JASP.")
     ui.say("It uses the subscription you already pay for. It asks a few simple questions on the way.")
+    if not check_folder(folder, ui):
+        return 1
 
     ui.heading("JASP")
     j = find_jasp(a, ui, st)
@@ -334,7 +361,14 @@ def cmd_setup(a, ui: UI) -> int:
         return 1
     persona = pick_persona(a.persona or st.get("persona"), p, ui)
     host, port = j.host_port()
-    res = workspace.build(folder, p, persona, careful, host, port, j.plot_dirs, connector_url=connector.pick_url())
+    try:
+        res = workspace.build(folder, p, persona, careful, host, port, j.plot_dirs,
+                              connector_url=connector.pick_url())
+    except OSError as e:
+        ui.problem(f"Full Fat could not write the chat folder {keep(folder)} ({e.strerror or e}).")
+        ui.say("  Choose another chat folder with --dir, or check that you may write there, and run Full Fat "
+               "again.")
+        return 1
     ui.ok(f"Chat folder ready: {keep(folder)} (JASP instructions from {p.ref}, persona {persona}"
           f"{', careful mode' if careful else ''}).")
     for n in p.notes:

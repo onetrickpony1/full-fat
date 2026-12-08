@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Fixes
+- **Setup says plainly when it can't use the chat folder.** A `--dir` that was a file, or a folder Full Fat
+  may not write in, ended in a long error listing after JASP's instructions were downloaded. Setup now checks the
+  folder first and says what is wrong with it and how to choose another.
 - **Codex trusts the chat folder you meant, also when `--dir` has `..` or goes through a link.** Setup recorded
   and trusted the folder as typed (`a/../real/Full Fat`, or a path through a link such as macOS `/tmp`), while
   Codex sees the real folder, so it could ask to trust the folder again. Setup now records and trusts the real

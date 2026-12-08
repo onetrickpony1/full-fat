@@ -74,6 +74,43 @@ def test_setup_keeps_the_users_own_setting(env, capsys):
     assert conf.read_text() == "[General]\nrpcServerEnabled=true\n"
 
 
+def test_setup_says_plainly_when_the_folder_is_a_file(env, capsys):
+    tmp_path, conf = env
+    notes = tmp_path / "notes.txt"
+    notes.write_text("mine")
+    args = setup_args(tmp_path, conf)
+    args[args.index("--dir") + 1] = str(notes)
+    assert cli.main(args) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert f"{notes} is a file, not a folder." in out and "Traceback" not in out
+    assert notes.read_text() == "mine"
+    args[args.index("--dir") + 1] = str(notes / "Full Fat")
+    assert cli.main(args) == 1
+    assert f"{notes} is a file, not a folder." in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="POSIX file modes; root may write anywhere")
+def test_setup_says_plainly_when_it_may_not_write_there(env, capsys, monkeypatch):
+    tmp_path, conf = env
+    ro = tmp_path / "ro"
+    ro.mkdir()
+    ro.chmod(0o555)
+    try:
+        args = setup_args(tmp_path, conf)
+        args[args.index("--dir") + 1] = str(ro / "Full Fat")
+        assert cli.main(args) == 1
+        assert f"Full Fat may not make {ro / 'Full Fat'}: you can't write in {ro}." in " ".join(
+            capsys.readouterr().out.split())
+        # a problem only the writing finds (another system's rights) is a message too, not a traceback
+        monkeypatch.setattr(cli, "folder_problem", lambda folder: None)
+        assert cli.main(args) == 1
+        out = " ".join(capsys.readouterr().out.split())
+        assert f"Full Fat could not write the chat folder {ro / 'Full Fat'} (Permission denied)." in out
+    finally:
+        ro.chmod(0o755)
+
+
 def test_too_old(env, capsys):
     tmp_path, conf = env
     args = setup_args(tmp_path, conf)
