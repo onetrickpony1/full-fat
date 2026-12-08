@@ -60,6 +60,10 @@
   number is not its version (the Store one has a leading 1 and an extra digit on the patch), so Store 0.98.0
   showed as 0.98.10 and could fetch another release's prompts. Full Fat now works the real version out from the
   package number. A real 0.99.10 also no longer fetches 0.99.1's prompts. Not tried on Windows.
+- **Switching JASP's connection off in JASP is no longer undone by the next launch.** When the setting was on
+  before Full Fat, Full Fat kept it on as yours. If you later switched it off in JASP, the next launch switched it
+  on and then left it on for good, and `doctor` said it was yours. A launch or setup now notices that you
+  switched it off and switches it off again after JASP has started.
 - **A running JASP can no longer undo the switch-off.** JASP saves its settings under a lock file
   (`<settings file>.lock`) and rereads the file first, but Full Fat changed the file without that lock. A save by
   JASP that landed between Full Fat's read and write put the old value back, and when that was the switch-off,

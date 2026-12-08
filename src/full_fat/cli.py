@@ -102,7 +102,7 @@ def prepare_link(j: jasp.Jasp, ui: UI) -> bool:
         ui.say("  Run Full Fat again after opening and closing JASP once.")
         return False
     try:
-        rec = link.remember(store)
+        rec = link.refresh(store, link.remember(store))
         if link.users_own(rec):
             ui.ok("JASP's connection for chats was already switched on in JASP before Full Fat, so it stays on.")
             return True

@@ -38,6 +38,25 @@ def test_defaults_store_commands(monkeypatch, tmp_path):
     assert not s.enabled()
 
 
+def test_a_mac_setting_switched_off_since_is_noticed_only_when_read(monkeypatch):
+    """refresh (#21) changes the record only on a definite answer: a `defaults` that didn't run keeps it."""
+    from full_fat import link, state
+    store = Store("defaults", "JASP", domain=jasp.MAC_DOMAIN)
+    state.save({"jasp_changes": [{"store": store.to_json(), "previous": "true"}]})
+    answers = {"rc": None}
+
+    def fake_run(cmd, timeout=20):
+        if answers["rc"] is None:
+            return None
+        out = "0\n" if answers["rc"] == 0 else ""
+        return subprocess.CompletedProcess(cmd, answers["rc"], stdout=out, stderr="")
+    monkeypatch.setattr(jasp, "run", fake_run)
+    assert link.users_own(link.refresh(store, link.record(store)))  # not run: can't tell
+    answers["rc"] = 0
+    assert link.refresh(store, link.record(store))["previous"] == "false"
+    assert link.record(store)["previous"] == "false"
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS defaults")
 def test_real_defaults_roundtrip(tmp_path):
     domain = f"org.full-fat.test-{uuid.uuid4().hex[:8]}"

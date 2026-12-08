@@ -453,6 +453,32 @@ def test_connect_keeps_the_users_own_setting(env, monkeypatch):
     assert conf.read_text() == "[General]\nrpcServerEnabled=true\n"
 
 
+def test_a_setting_the_user_switched_off_since_stays_off_after_a_launch(env, monkeypatch, capsys):
+    """Recorded as the user's own at setup, then switched off in JASP: a launch switched it on and left it on
+    for good (#21)."""
+    tmp_path, conf = env
+    conf.write_text("[General]\nrpcServerEnabled=true\n")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    conf.write_text("[General]\nrpcServerEnabled=false\n")  # the user unticks the box in JASP
+    assert connect(World(conf), monkeypatch, conf)
+    assert conf.read_text() == "[General]\nrpcServerEnabled=false\n"
+    assert state.load()["jasp_changes"][0]["previous"] == "false" and not link.left_on(store_of(conf))
+    conf.write_text("[General]\nrpcServerEnabled=true\n")  # and on again later: now it was Full Fat's to switch
+    assert connect(World(conf), monkeypatch, conf)
+    assert conf.read_text() == "[General]\nrpcServerEnabled=false\n"
+
+
+def test_setup_notices_the_user_switched_the_setting_off_since(env, capsys):
+    tmp_path, conf = env
+    conf.write_text("[General]\nrpcServerEnabled=true\n")
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    conf.write_text("[General]\n")  # the line is gone: JASP reads off
+    capsys.readouterr()
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    out = capsys.readouterr().out
+    assert "stays on" not in out and state.load()["jasp_changes"][0]["previous"] is None
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Windows runs the chat app with subprocess instead of exec")
 def test_launch_starts_the_chat(env, monkeypatch):
     tmp_path, conf = env

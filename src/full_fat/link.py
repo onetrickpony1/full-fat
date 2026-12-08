@@ -6,7 +6,8 @@ So Full Fat switches it on, starts JASP, waits until JASP answers, and switches 
 then stays up until JASP quits, and the next JASP start without Full Fat has none.
 
 A user who had switched the setting on before Full Fat keeps it: Full Fat records the value it first found
-(state key `jasp_changes`, field `previous`) and only ever puts that value back.
+(state key `jasp_changes`, field `previous`) and only ever puts that value back. When the user switches it off
+in JASP later, the next launch or setup records that instead (`refresh`).
 """
 
 from __future__ import annotations
@@ -40,6 +41,25 @@ def remember(store: jasp.Store) -> dict:
     return rec
 
 
+def refresh(store: jasp.Store, rec: dict | None) -> dict | None:
+    """A setting Full Fat recorded as the user's own that is off now: the user switched it off in JASP since.
+    Record the value it has now, so Full Fat puts that back after a launch instead of leaving it on."""
+    if not users_own(rec):
+        return rec
+    try:
+        now = store.read(jasp.KEY_ENABLED)
+    except OSError:  # can't tell: keep the record
+        return rec
+    if jasp.qt_bool(now):
+        return rec
+    rec = {**rec, "previous": now}
+    changes = [c for c in state.load().get("jasp_changes", []) if isinstance(c, dict)]
+    state.save({"jasp_changes": [rec if isinstance(c.get("store"), dict) and
+                                 jasp.Store.from_json(c["store"]).ident() == store.ident() else c
+                                 for c in changes]})
+    return rec
+
+
 def users_own(rec: dict | None) -> bool:
     """The setting was on before Full Fat touched it: it belongs to the user and stays on."""
     if rec is None:
@@ -49,7 +69,7 @@ def users_own(rec: dict | None) -> bool:
 
 
 def switch_on(store: jasp.Store) -> bool:
-    remember(store)
+    refresh(store, remember(store))
     if not store.enabled():
         store.set(jasp.KEY_ENABLED, True)
     return store.enabled()

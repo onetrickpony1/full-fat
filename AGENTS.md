@@ -20,7 +20,8 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   covered. The handler and the main thread take `cli.SETTING_LOCK` to change the setting, and once the window
   is closing the main thread no longer switches it on (`cli.WINDOW_CLOSING`). Setup only backs up JASP's
   settings, records the original value and leaves it off. A user who had it on before Full Fat keeps it
-  (`link.users_own`). Only the key `rpcServerEnabled` is ever changed. An INI file is changed under Qt's own
+  (`link.users_own`), until they switch it off in JASP: launch and setup then record the value it has now
+  (`link.refresh`, only on a definite reading, `Store.read`). Only the key `rpcServerEnabled` is ever changed. An INI file is changed under Qt's own
   lock (`jasp.qt_lock`: `<file>.lock` next to the path as given, made with `O_EXCL` in QLockFile's format, pid,
   program name and host name with empty host and boot ids; Full Fat waits while it exists, up to
   `QT_LOCK_WAIT`, and treats it as stale like QLockFile: older than 30 s, or from this computer with its program

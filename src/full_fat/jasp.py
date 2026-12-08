@@ -757,13 +757,19 @@ class Store:
         return plist.is_file()
 
     def get(self, key: str) -> str | None:
+        try:
+            return self.read(key)
+        except OSError:
+            return None
+
+    def read(self, key: str) -> str | None:
+        """The value, or None when the key is not there. Raises OSError when it can't be read."""
         if self.kind == "ini":
-            try:
-                return ini_get(_read(self.path), key)
-            except OSError:
-                return None
+            return ini_get(_read(self.path), key) if self.exists() else None
         r = run(["defaults", "read", self.domain, key])
-        if r is None or r.returncode != 0:
+        if r is None or r.returncode < 0:  # not run, or stopped by a signal
+            raise OSError(f"defaults read failed: {r.stderr if r else 'not found'}")
+        if r.returncode != 0:  # the key (or the whole domain) is not there
             return None
         v = r.stdout.strip()
         return {"1": "true", "0": "false"}.get(v, v)
