@@ -203,8 +203,10 @@ What CI proves, and only this:
   changes, so neither chat drops the other's entries. A pending change is dropped when the index has another
   hash for that path and the copy on disk matches it (another chat copied it since). The lock is removed only
   by the copier whose token it holds. A lock older than 30 s (a chat stopped while writing) is renamed to a
-  name of its own before it is deleted, and put back if it turns out to be a live one (`os.link`, or a rename
-  where the drive has no hard links), so two chats can't both clear it. One `_lock` call clears at most
+  name of its own before it is deleted. If its file number, time or content differs from what was checked,
+  it is a live lock and is put back (`os.link`, or a rename where the drive has no hard links), so two chats
+  can't both clear it. The content matters: a new lock often gets the stale one's file number on ext4 and
+  tmpfs, but its token differs. One `_lock` call clears at most
   `LOCK_CLEARS` (2) stale locks and then gives up like for a held lock: on drives where a rename makes a new
   file, a lock put back can look stale again. A narrow window stays with three chats: if a third takes the
   lock between the put-back check and the put-back, the live lock is lost and two chats may write at once:

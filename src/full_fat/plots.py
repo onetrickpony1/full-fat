@@ -143,14 +143,16 @@ class Copier:
     def _clear_stale(path: Path) -> bool:
         """Delete path when it is a file left by a chat that stopped while writing (older than LOCK_STALE).
         The file is first renamed to a name of its own, so two chats can't both clear it; if what was renamed
-        is not the stale file that was checked (another chat took the lock in between), it is put back."""
+        is not the stale file that was checked (another chat took the lock in between), it is put back. The
+        check compares the file number, the time and the content: a new lock can get the file number of the
+        stale one just deleted (normal on ext4 and tmpfs), but its token differs."""
         try:
-            st = path.lstat()
+            st, data = Copier._look(path)
         except FileNotFoundError:
             return True
         except OSError:
             return False
-        if path.is_symlink() or not path.is_file() or time.time() - st.st_mtime <= LOCK_STALE:
+        if time.time() - st.st_mtime <= LOCK_STALE:
             return False
         aside = path.with_name(f"{path.name}.{secrets.token_hex(8)}.stale")
         try:
@@ -160,8 +162,12 @@ class Copier:
         except OSError:
             return False
         try:
-            now = aside.lstat()
-            if (now.st_ino, now.st_mtime_ns) != (st.st_ino, st.st_mtime_ns):
+            try:
+                now, now_data = Copier._look(aside)
+                same = (now.st_ino, now.st_mtime_ns, now_data) == (st.st_ino, st.st_mtime_ns, data)
+            except OSError:
+                same = False
+            if not same:
                 try:
                     os.link(aside, path)  # someone's live lock: put it back unless a new one is there
                 except FileExistsError:
@@ -174,6 +180,17 @@ class Copier:
         except OSError:
             pass
         return True
+
+    @staticmethod
+    def _look(path: Path) -> tuple[os.stat_result, bytes]:
+        """The state and the start of a lock or list file, never through a link. OSError when it is a link,
+        not a file, or gone (FileNotFoundError)."""
+        st = path.lstat()
+        if path.is_symlink() or not path.is_file():
+            raise OSError(f"{path} is not a file")
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        with os.fdopen(fd, "rb") as f:
+            return st, f.read(4096)
 
     def _unlock(self, token: str) -> None:
         lock = self.dest / LOCK

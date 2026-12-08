@@ -1,6 +1,5 @@
 import json
 import os
-from pathlib import Path
 
 import pytest
 
@@ -277,7 +276,22 @@ def test_a_recent_lock_is_not_counted_as_left_over(tmp_path):
     assert plots.leftovers(folder / "plots") == []
 
 
-def test_only_one_chat_clears_a_stale_lock_and_nobody_removes_anothers_lock(tmp_path):
+def b_saw_stale(lock, old, monkeypatch):
+    """Chat B looked at the stale lock (content "crashed") just before chat A cleared it and took a new one. The
+    new lock reuses the stale one's file number and looks just as old, as can happen on ext4 and tmpfs: only
+    the content tells them apart."""
+    os.utime(lock, ns=(old.st_mtime_ns, old.st_mtime_ns))
+    reused = lock.lstat()  # A's lock, with the stale lock's time
+    real = plots.Copier._look
+    calls = []
+
+    def look(path):
+        calls.append(path)
+        return (reused, b"crashed") if len(calls) == 1 else real(path)
+    monkeypatch.setattr(plots.Copier, "_look", staticmethod(look))
+
+
+def test_only_one_chat_clears_a_stale_lock_and_nobody_removes_anothers_lock(tmp_path, monkeypatch):
     temp, folder = jasp_temp(tmp_path)
     (folder / "plots").mkdir()
     lock = folder / "plots" / plots.LOCK
@@ -288,16 +302,8 @@ def test_only_one_chat_clears_a_stale_lock_and_nobody_removes_anothers_lock(tmp_
     token = a._lock()  # A clears the stale lock and takes it
     assert lock.read_text() == token
     # B looked at the stale lock just before and now tries to clear it: A's live lock must survive
-    os.utime(lock, ns=(old.st_mtime_ns, old.st_mtime_ns))  # even if it looks just as old
-    real_lstat = Path.lstat
-    calls = []
-
-    def first_old(self):
-        calls.append(1)
-        return old if len(calls) == 1 else real_lstat(self)
-    import unittest.mock  # noqa: PLC0415
-    with unittest.mock.patch.object(Path, "lstat", first_old):
-        b._clear_stale(lock)
+    b_saw_stale(lock, old, monkeypatch)
+    b._clear_stale(lock)
     assert lock.read_text() == token  # put back
     b._unlock("not B's token")
     assert lock.read_text() == token  # B never deletes a lock it does not hold
@@ -362,21 +368,13 @@ def test_a_live_lock_is_put_back_where_the_drive_has_no_hard_links(tmp_path, mon
     a, b = plots.Copier([], folder), plots.Copier([], folder)
     old = lock.lstat()
     token = a._lock()
-    os.utime(lock, ns=(old.st_mtime_ns, old.st_mtime_ns))
-    real_lstat = Path.lstat
-    calls = []
-
-    def first_old(self):
-        calls.append(1)
-        return old if len(calls) == 1 else real_lstat(self)
+    b_saw_stale(lock, old, monkeypatch)
 
     def no_link(*args):
         raise OSError(1, "Operation not permitted")
     monkeypatch.setattr(plots.os, "link", no_link)
     monkeypatch.setattr(plots, "LOCK_WAIT", 0.05)
-    import unittest.mock  # noqa: PLC0415
-    with unittest.mock.patch.object(Path, "lstat", first_old):
-        b._clear_stale(lock)
+    b._clear_stale(lock)
     assert lock.read_text() == token  # put back by renaming
     os.utime(lock, None)
     with pytest.raises(FileExistsError):
