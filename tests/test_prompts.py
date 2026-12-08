@@ -63,7 +63,7 @@ def test_parse_personas_list_and_dict_and_duplicates():
 
 def test_candidate_refs():
     assert prompts.candidate_refs("0.98.1.0") == ["v0.98.1", "development"]
-    assert prompts.candidate_refs("0.98.100") == ["v0.98.100", "v0.98.10", "v0.98.1", "development"]
+    assert prompts.candidate_refs("0.99.10") == ["v0.99.10", "development"]
     assert prompts.candidate_refs(None) == ["development"]
     assert prompts.candidate_refs("1.0") == ["v1.0.0", "development"]
 

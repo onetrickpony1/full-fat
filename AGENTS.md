@@ -177,9 +177,12 @@ Use `git show <tag>:<path>` in a jasp-desktop clone. `jasp.py` and `prompts.py` 
   (`checkUpdatesAskUser`, default true). Until the user answers, JASP does not answer on its port. Full Fat tells the
   user; it does not change that setting. CI pre-answers it (found by `e2e-macos` on 2026-11-22).
 - Windows program `JASPDesktop.exe` (`Desktop/CMakeLists.txt` v0.99.0 line 103); MSIX package names in
-  `Tools/windows/msix/AppxManifest-*.xml.in`. MSIX package versions are not JASP's version (Store: a literal 1 before the patch; v0.98.8 postfix 5 on the
-  patch; v0.99.0 folds it in as patch*10+postfix): `jasp.msix_jasp_version` undoes that, `msix_version` prefers
-  the version resource of `JASPDesktop.exe` in the package folder. No MSI since v0.97.0 (`6455eb92f` deleted `Tools/windows/msi`;
+  `Tools/windows/msix/AppxManifest-*.xml.in`. MSIX package versions are not JASP's version (Store: a literal 1
+  before the patch; v0.98.8 postfix 5 on the patch; v0.99.0 folds it in as patch*10+postfix).
+  `jasp.msix_jasp_version` undoes that by rule, because `JASPDesktop.exe` carries no version resource (`icon.rc`
+  holds only the icon, no tag up to development generates one). Known limit: from 0.99 on, if JASP sets a postfix
+  again, the Store or standalone number cannot be told apart from a larger patch. No MSI since v0.97.0
+  (`6455eb92f` deleted `Tools/windows/msi`;
   only MSIX and ZIP remain), so an installed (MSI) JASP is 0.96 or older, below `MIN_VERSION`. `detect_windows`
   still handles one next to a Store JASP: the settings Full Fat switches are always those of the JASP it opens.
   macOS `Tools/macOS/Info.plist.in` (CFBundleVersion is the full version, CFBundleShortVersionString only

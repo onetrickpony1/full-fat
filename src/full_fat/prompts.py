@@ -254,22 +254,15 @@ def version_string(v: tuple[int, ...]) -> str:
 
 
 def candidate_refs(version: str | None) -> list[str]:
-    """Tags to try for a version, then development.
+    """The tag of a version, then development.
 
-    The version should be JASP's own. A Microsoft Store package number is not (a leading 1 and a postfix
-    digit on the patch, Tools/CMake/JASP.cmake), and `jasp.msix_jasp_version` turns it back. Trailing
-    zeros are still dropped, so 0.98.100 also tries v0.98.10 and v0.98.1.
+    The version must be JASP's own. A Microsoft Store package number is not (a leading 1 and a postfix digit on
+    the patch, Tools/CMake/JASP.cmake); `jasp.msix_jasp_version` turns it back before it gets here.
     """
     refs: list[str] = []
     v = parse_version(version)
     if v:
-        major, minor, patch = v[:3]
-        p = str(patch)
-        while True:
-            refs.append(f"v{major}.{minor}.{p}")
-            if len(p) <= 1 or not p.endswith("0"):
-                break
-            p = p[:-1]
+        refs.append(f"v{v[0]}.{v[1]}.{v[2]}")
     refs.append(FALLBACK_REF)
     out = []
     for r in refs:
