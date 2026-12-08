@@ -1,7 +1,10 @@
 """Fetch the real prompts from GitHub. Run locally with: pytest -m network"""
-import pytest
-
+import json
+import os
+import urllib.error
 import urllib.request
+
+import pytest
 
 from full_fat import connector, workspace
 from full_fat.prompts import load_prompts
@@ -36,3 +39,38 @@ def test_real_prompts(version):
         assert p.ref == "development"
     else:
         assert p.ref == f"v{version}" and not p.notes
+
+
+def _github(path):
+    """One answer from GitHub as JSON. Skips the test when GitHub can't be reached (offline, rate limit)."""
+    req = urllib.request.Request(
+        "https://api.github.com/" + path, headers={"Accept": "application/vnd.github+json"})
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)
+    except (urllib.error.URLError, OSError) as e:
+        pytest.skip(f"GitHub's API can't be reached: {type(e).__name__}")
+
+
+@pytest.mark.network
+def test_newest_jasp_release_prompts_parse():
+    tag = _github("repos/jasp-stats/jasp-desktop/releases/latest")["tag_name"]
+    version = tag.lstrip("v")
+    p = load_prompts(version)
+    assert p.system.startswith("You are JASP AI"), f"JASP {tag}: the system prompt no longer parses"
+    assert p.annotate and p.annotate.startswith("Annotate only"), f"JASP {tag}: the annotate prompt changed"
+    assert {"alfred", "socrates", "evelyn"} <= set(p.personas), f"JASP {tag}: the personas changed"
+    assert p.ref == f"v{version}", f"JASP {tag}: no prompts under that tag (got {p.ref}); check how tags are named"
+
+
+@pytest.mark.network
+@pytest.mark.parametrize("number, what", [
+    (2, "move the pin (workspace.JASP_MCP_SHA and its fallback) to jasp-mcp's main"),
+    (1, "drop `mcp<2` from the jasp-mcp command (see AGENTS.md, jasp-mcp section)"),
+])
+def test_jasp_mcp_pull_request_still_open(number, what):
+    pr = _github(f"repos/jasp-stats/jasp-mcp/pulls/{number}")
+    assert not pr.get("merged_at"), f"jasp-mcp pull request #{number} was merged on {pr['merged_at']}: {what}."

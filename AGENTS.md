@@ -175,6 +175,11 @@ What CI proves, and only this:
   Windows ZIP: CI opens it while Full Fat waits). Then `tests/e2e_check_link.py`: the setting is off on disk while
   JASP answers; after JASP quits it is still off; JASP started again without Full Fat never answers. jasp-mcp talks
   to JASP, the double-clicked icon starts the stand-in chat, `doctor` must exit 0. No real Claude or Codex.
+- `upstream.yml` (weekly, Mondays 06:00 UTC, and by hand): `pytest -m network` on Ubuntu only. It checks that
+  the pinned connector archive still downloads, that the prompts parse for the newest jasp-desktop release, and
+  that jasp-mcp pull requests #1 and #2 are still open. A red run means upstream moved: when #2 is merged, move
+  the pin; when #1 is merged, drop `mcp<2` (see the jasp-mcp section). The network tests skip when GitHub can't
+  be reached.
 - Flatpak JASP can report an older version than it is (its appdata file lags), so the version is never treated as
   certain; `--jasp-version` overrides it. It is saved as `jasp_version_set`, reused by setup and cleared by
   `--jasp-version auto`. The version found is never saved. A 0.1.0 `jasp_version` counts for `doctor` and `launch`
