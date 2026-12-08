@@ -293,3 +293,17 @@ def test_the_windows_handler_waits_for_a_write_in_progress(conf):
             assert store.enabled()  # the handler waits instead of writing at the same time
         t.join(10)
     assert conf.read_text() == REAL
+
+
+def test_a_closing_window_stops_the_setting_going_on_again(conf, monkeypatch):
+    """The Windows handler switched the setting off while the main thread waited to switch it on: Windows ends
+    Full Fat a moment later, so the main thread must not switch it on in between."""
+    store = store_of(conf)
+    console = FakeConsole()
+    monkeypatch.setattr(jasp, "open_jasp", lambda j: pytest.fail("opened JASP while the window closes"))
+    with cli.console_close_guard(store, console):
+        console.handlers[0](cli.CTRL_CLOSE_EVENT)
+        assert not cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=lambda: False,
+                               ping=lambda h, p: False)
+        assert conf.read_text() == REAL
+    assert not cli.WINDOW_CLOSING.is_set()  # only for that window

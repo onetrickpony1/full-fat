@@ -17,8 +17,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   macOS store is written without reading it first. On Windows, closing the console window switches it off in a
   SetConsoleCtrlHandler handler (`cli.console_close_guard`, not tried on a real Windows machine). Windows sends
   logoff and shutdown only to console programs without user32.dll, which Python's ssl loads, so those are not
-  covered. The handler and the main thread take `cli.SETTING_LOCK` to change the setting. Setup only backs up
-  JASP's settings, records the original value and leaves it off. A user who had it on before Full Fat keeps it
+  covered. The handler and the main thread take `cli.SETTING_LOCK` to change the setting, and once the window
+  is closing the main thread no longer switches it on (`cli.WINDOW_CLOSING`). Setup only backs up JASP's
+  settings, records the original value and leaves it off. A user who had it on before Full Fat keeps it
   (`link.users_own`). Only the key `rpcServerEnabled` is ever changed. Changing it
   while JASP runs is safe: JASP reads it once at start-up and writes back only keys it changed itself (see the
   end of `jasp.py`'s docstring for the source lines). On macOS go through `defaults` (cfprefsd caches plists).

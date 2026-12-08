@@ -620,7 +620,9 @@ def connect(j: jasp.Jasp, host: str, port: int, ui: UI, is_running=None, ping=No
 
 
 # Windows' console handler runs on a thread of its own: it and the main thread change the setting one at a time.
+# Once the window is closing, the main thread no longer switches the setting on.
 SETTING_LOCK = threading.Lock()
+WINDOW_CLOSING = threading.Event()
 
 
 class StopSignals:
@@ -713,6 +715,7 @@ def console_close_guard(store: jasp.Store | None, console=None):
     def closing(event: int) -> bool:
         if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
             locked = SETTING_LOCK.acquire(timeout=4)  # the main thread may be writing; Windows waits about 5 s
+            WINDOW_CLOSING.set()
             try:
                 with contextlib.suppress(Exception):
                     link.switch_off(store)
@@ -731,6 +734,7 @@ def console_close_guard(store: jasp.Store | None, console=None):
     finally:
         with contextlib.suppress(Exception):
             console.remove(closing)
+        WINDOW_CLOSING.clear()
 
 
 def _reason(e: OSError) -> str:
@@ -757,13 +761,20 @@ def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait) -> bool
         waiting(ui, "  Waiting for JASP to close...", lambda: not is_running())
         time.sleep(2)  # let JASP finish quitting
     try:
-        link.remember(store)
+        with SETTING_LOCK:
+            link.remember(store)
     except OSError as e:
-        ui.problem(f"Full Fat could not save its own records in {keep(state.config_dir())}: {_reason(e)}.")
-        ui.say("  Check that there is free disk space and that you can change that folder, then try again.")
+        if store.kind == "ini" and e.filename and Path(e.filename) == store.path:  # the backup could not read it
+            ui.problem(f"Full Fat could not read JASP's settings in {keep(store.path)}: {_reason(e)}.")
+            ui.say("  Check that you can open that file (or ask whoever manages this computer), then try again.")
+        else:
+            ui.problem(f"Full Fat could not save its own records in {keep(state.config_dir())}: {_reason(e)}.")
+            ui.say("  Check that there is free disk space and that you can change that folder, then try again.")
         return False
     try:
         with SETTING_LOCK:
+            if WINDOW_CLOSING.is_set():  # Windows ends Full Fat in a moment: don't switch it on again
+                return False
             on = link.switch_on(store)
     except OSError as e:
         if store.kind == "defaults":

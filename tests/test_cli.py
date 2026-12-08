@@ -1408,3 +1408,19 @@ def test_connect_says_when_full_fats_own_folder_cannot_be_written(env, monkeypat
     assert "could not save its own records" in out and "No space left" in out
     assert "JASP's settings" not in out and "off again" not in out
     assert conf.read_text() == REAL
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs a file this user cannot read")
+def test_connect_says_when_jasps_settings_cannot_be_read(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    w = World(conf)
+    monkeypatch.setattr(jasp, "open_jasp", lambda _j: pytest.fail("opened JASP without its connection"))
+    conf.chmod(0o000)
+    try:
+        assert not cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=w.running,
+                               ping=w.ping)
+    finally:
+        conf.chmod(0o644)
+    out = capsys.readouterr().out
+    assert "could not read JASP's settings" in out and "own records" not in out
+    assert conf.read_text() == REAL
