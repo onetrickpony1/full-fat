@@ -170,6 +170,55 @@ def test_old_setup_sh_workspace_is_updated_without_backups(tmp_path, p):
     assert allow.count("mcp__jasp__jasp_ping") == 1 and allow.count("Read(~/.local/share/JASP/JASP/temp/**)") == 1
 
 
+@pytest.mark.skipif(__import__("os").name == "nt", reason="symlinks need extra rights on Windows")
+def test_a_claude_md_linked_to_agents_md_still_pulls_in_the_instructions(tmp_path, p):
+    (tmp_path / "AGENTS.md").write_text("# My own project notes\n")
+    (tmp_path / "CLAUDE.md").symlink_to("AGENTS.md")
+    for _ in range(2):
+        res = build(tmp_path, p)
+        agents = (tmp_path / "AGENTS.md").read_text()
+        assert agents == workspace.agents_md(p, "alfred") and "@AGENTS.md" not in agents
+        assert not (tmp_path / "CLAUDE.md").is_symlink()
+        assert (tmp_path / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+    assert len(res.kept_old) == 0
+    olds = sorted(x for x in tmp_path.iterdir() if ".old-" in x.name)
+    assert [x.name.split(".old-")[0] for x in olds] == ["AGENTS.md", "CLAUDE.md"]
+    assert olds[0].read_text() == "# My own project notes\n" and olds[1].is_symlink()
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="symlinks need extra rights on Windows")
+def test_linked_folders_are_not_written_through(tmp_path, p):
+    shared = tmp_path / "shared"
+    (shared / "claude").mkdir(parents=True)
+    (shared / "codex").mkdir()
+    (shared / "claude" / "settings.json").write_text('{"model": "mine"}')
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".claude").symlink_to(shared / "claude", target_is_directory=True)
+    (ws / ".codex").symlink_to(shared / "codex", target_is_directory=True)
+    res = build(ws, p)
+    assert sorted(x.name for x in (shared / "claude").iterdir()) == ["settings.json"]
+    assert (shared / "claude" / "settings.json").read_text() == '{"model": "mine"}'
+    assert list((shared / "codex").iterdir()) == []
+    assert not (ws / ".claude").is_symlink() and (ws / ".claude" / "settings.json").is_file()
+    assert not (ws / ".codex").is_symlink() and (ws / ".codex" / "config.toml").is_file()
+    assert sorted(Path(old).name.split(".old-")[0] for _, old in res.linked) == [".claude", ".codex"]
+
+
+def test_copies_made_in_the_same_second_never_overwrite_each_other(tmp_path, p, monkeypatch):
+    class Frozen(workspace._dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 8, 12, 0, 0)
+    monkeypatch.setattr(workspace._dt, "datetime", Frozen)
+    (tmp_path / "AGENTS.md").write_text("first\n")
+    build(tmp_path, p)
+    (tmp_path / "AGENTS.md").write_text("second\n")
+    build(tmp_path, p)
+    olds = sorted(x.read_text() for x in tmp_path.iterdir() if x.name.startswith("AGENTS.md.old-"))
+    assert olds == ["first\n", "second\n"]
+
+
 def test_broken_json_is_kept(tmp_path, p):
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/settings.json").write_text("{not json")

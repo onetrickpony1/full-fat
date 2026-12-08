@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Fixes
+- **A CLAUDE.md that links to AGENTS.md no longer leaves the chat without instructions.** Setup wrote through
+  links: it read AGENTS.md's new text through the link and then wrote `@AGENTS.md` through it into AGENTS.md, so
+  Claude and Codex got no instructions, and a linked `.claude` or `.codex` folder shared with other projects got
+  Full Fat's settings. Setup now keeps such a link under a `.old-<date>` name and writes its own file. Two runs
+  in the same second also overwrote each other's `.old` copy, losing your original text; each copy now gets a
+  free name.
 - **Setup no longer turns your home folder or an existing project into a chat folder unasked.** With `--dir`
   set to the home folder, Full Fat replaced your own Codex settings, added its rules (no programs, no file
   edits) to Claude Code's settings for every folder, and said "Done". In an existing project it did the same to

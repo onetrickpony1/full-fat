@@ -411,6 +411,9 @@ def cmd_setup(a, ui: UI) -> int:
         ui.say("  " + n)
     for old in res.kept_old:
         ui.say(f"  You had changed a file Full Fat updates, so your copy is kept as {keep(old)}")
+    for was, old in res.linked:
+        ui.say(f"  {keep(was)} was a link, so Full Fat did not write through it. The link is kept as {keep(old)} "
+               "and what it points to is unchanged.")
     for rel in res.removed:
         ui.say(f"  Full Fat no longer needs {keep(folder / rel)}, so it was removed.")
     for rel in res.dropped:

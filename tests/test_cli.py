@@ -663,7 +663,7 @@ def test_uninstall_keeps_the_users_own_claude_md(env, monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows")
-def test_uninstall_leaves_a_linked_settings_file_and_says_so(env, capsys, monkeypatch):
+def test_setup_never_writes_through_a_linked_settings_file(env, capsys, monkeypatch):
     tmp_path, conf = env
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -671,9 +671,17 @@ def test_uninstall_leaves_a_linked_settings_file_and_says_so(env, capsys, monkey
     shared.write_text('{"mcpServers": {"mine": {"command": "x"}}}')
     (ws / ".mcp.json").symlink_to(shared)
     assert setup_in_own_folder(monkeypatch, setup_args(tmp_path, conf)) == 0
-    capsys.readouterr()
+    assert shared.read_text() == '{"mcpServers": {"mine": {"command": "x"}}}'
+    assert not (ws / ".mcp.json").is_symlink() and "jasp" in json.loads((ws / ".mcp.json").read_text())["mcpServers"]
+    kept = [p for p in ws.iterdir() if p.name.startswith(".mcp.json.old-")]
+    assert len(kept) == 1 and kept[0].is_symlink() and kept[0].resolve() == shared
+    out = " ".join(capsys.readouterr().out.split())
+    assert f"{ws / '.mcp.json'} was a link, so Full Fat did not write through it. The link is kept as {kept[0]}" in out
+    # a link the user puts there after setup: uninstall leaves it and says so
+    (ws / ".mcp.json").unlink()
+    (ws / ".mcp.json").symlink_to(shared)
     assert cli.main(["uninstall", "--yes"]) == 0
-    assert (ws / ".mcp.json").is_symlink() and "jasp" in json.loads(shared.read_text())["mcpServers"]
+    assert (ws / ".mcp.json").is_symlink() and shared.read_text() == '{"mcpServers": {"mine": {"command": "x"}}}'
     assert "is a link to a file elsewhere, so Full Fat's entry for JASP was left in it" in " ".join(
         capsys.readouterr().out.split())
 

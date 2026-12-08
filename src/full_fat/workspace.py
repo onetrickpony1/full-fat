@@ -14,7 +14,7 @@ Generated files and what each is for:
 - .full-fat.json: what Full Fat wrote, so a rerun can tell your own changes from its own files.
 
 A rerun never deletes your files. JSON settings are merged. A text file you changed is kept next to the new
-one as <name>.old-<date>. Full Fat's own files that a rerun no longer writes (a persona JASP dropped) are
+one as <name>.old-<date>. Full Fat never writes through a link: the link is kept under that name instead. Full Fat's own files that a rerun no longer writes (a persona JASP dropped) are
 deleted only while they are exactly as Full Fat wrote them.
 """
 
@@ -474,6 +474,32 @@ class Result:
     kept_old: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)  # Full Fat's files a rerun no longer writes, deleted
     dropped: list[str] = field(default_factory=list)  # the same but changed by you: kept, no longer Full Fat's
+    linked: list[tuple[str, str]] = field(default_factory=list)  # (where a link was, the name it is kept under)
+
+
+def _old_path(path: Path, stamp: str) -> Path:
+    """A free <name>.old-<stamp> name next to the file: two runs in the same second never overwrite a copy."""
+    old = path.with_name(f"{path.name}.old-{stamp}")
+    n = 2
+    while os.path.lexists(old):
+        old = path.with_name(f"{path.name}.old-{stamp}-{n}")
+        n += 1
+    return old
+
+
+def _no_links(folder: Path, rel: str, stamp: str, result: Result) -> None:
+    """Full Fat never writes through a link (a CLAUDE.md linked to AGENTS.md, a .claude folder shared with other
+    projects): a link on the way to the file, or at the file itself, is kept under a .old name, so Full Fat
+    writes its own file there and whatever the link points to stays as it is."""
+    path = folder
+    for part in Path(rel).parts:
+        path = path / part
+        if path.is_symlink():
+            old = _old_path(path, stamp)
+            os.rename(path, old)
+            result.linked.append((str(path), str(old)))
+        elif not os.path.lexists(path):
+            return
 
 
 def _load_json(path: Path, result: Result, stamp: str) -> dict:
@@ -485,7 +511,7 @@ def _load_json(path: Path, result: Result, stamp: str) -> dict:
             return data
     except ValueError:
         pass
-    old = path.with_name(f"{path.name}.old-{stamp}")
+    old = _old_path(path, stamp)
     shutil.copy2(path, old)
     result.kept_old.append(str(old))
     return {}
@@ -502,6 +528,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     result = Result()
     manifest_path = folder / MANIFEST
+    _no_links(folder, MANIFEST, stamp, result)
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -513,6 +540,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
 
     def write_text(rel: str, content: str) -> None:
         path = folder / rel
+        _no_links(folder, rel, stamp, result)
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             cur = path.read_text(encoding="utf-8", errors="replace")
@@ -522,7 +550,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
             ours = (old_hashes.get(rel) == sha(cur)) or (
                 rel not in old_hashes and rel in MARKERS and MARKERS[rel] in cur[:400])
             if not ours:
-                old = path.with_name(f"{path.name}.old-{stamp}")
+                old = _old_path(path, stamp)
                 shutil.copy2(path, old)
                 result.kept_old.append(str(old))
         with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -543,6 +571,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
 
     write_text("AGENTS.md", agents_md(prompts, persona))
     claude_md = folder / "CLAUDE.md"
+    _no_links(folder, "CLAUDE.md", stamp, result)  # a CLAUDE.md linked to AGENTS.md would read Full Fat's text
     cur_claude = claude_md.read_text(encoding="utf-8", errors="replace") if claude_md.is_file() else None
     if cur_claude is not None and "@AGENTS.md" in cur_claude:
         # yours or ours: either way it already pulls in AGENTS.md. Ours stays in the manifest.
@@ -561,6 +590,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
 
     # JSON settings: merged, so anything else in them stays
     mcp_path = folder / ".mcp.json"
+    _no_links(folder, ".mcp.json", stamp, result)
     mcp_rec = _before_merge(folder, ".mcp.json", manifest)
     mcp = _load_json(mcp_path, result, stamp)
     servers = mcp.get("mcpServers") if isinstance(mcp.get("mcpServers"), dict) else {}
@@ -571,6 +601,7 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
     result.written.append(".mcp.json")
 
     settings_path = folder / ".claude" / "settings.json"
+    _no_links(folder, ".claude/settings.json", stamp, result)
     settings_rec = _before_merge(folder, ".claude/settings.json", manifest)
     settings = _load_json(settings_path, result, stamp)
     rules = plot_rules(plot_dirs, home, platform)
