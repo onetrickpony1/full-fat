@@ -77,8 +77,12 @@ def system() -> str:
 
 
 def run(cmd: list[str], timeout: float = 20) -> subprocess.CompletedProcess | None:
+    env = None
+    if cmd and cmd[0] == "flatpak":  # flatpak translates its labels ("Versie:"), so ask in English
+        env = {k: v for k, v in os.environ.items() if k != "LANGUAGE"}
+        env["LC_ALL"] = "C"
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
     except (OSError, subprocess.SubprocessError):
         return None
 

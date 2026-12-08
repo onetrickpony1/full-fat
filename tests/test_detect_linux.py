@@ -56,3 +56,18 @@ def test_host_port_from_settings(tmp_path):
     assert j.host_port() == ("127.0.0.2", 5000)
     conf.write_text("[General]\nrpcServerPort=bad\n")
     assert j.host_port() == ("127.0.0.1", 48164)
+
+
+def test_flatpak_asked_in_english(monkeypatch):
+    seen = {}
+
+    def fake(cmd, **kw):
+        seen.update(kw)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setenv("LANGUAGE", "nl")
+    monkeypatch.setenv("LC_ALL", "nl_NL.UTF-8")
+    monkeypatch.setattr(subprocess, "run", fake)
+    jasp.run(["flatpak", "info", jasp.FLATPAK_ID])
+    assert seen["env"]["LC_ALL"] == "C" and "LANGUAGE" not in seen["env"]
+    jasp.run(["pgrep", "-x", "JASP"])
+    assert seen["env"] is None
