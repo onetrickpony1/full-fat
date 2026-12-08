@@ -413,30 +413,40 @@ FAMILIES = ("opus", "sonnet", "haiku", "fable")
 EFFORT_KEY_IGNORED_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
 
 
+# The version each alias ("opus", "sonnet", ...) starts now (model-config, checked 2026-12-08). Move these with
+# Claude Code's newest models.
+ALIAS_VERSIONS = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
+
+
 def _model_family(name: str) -> tuple[str | None, tuple[int, int] | None]:
-    """A model name's family (opus, sonnet, haiku, fable) and version when it names one: "claude-opus-4-7"
-    is ("opus", (4, 7)), the alias "opus" is ("opus", None)."""
+    """A model name's family (opus, sonnet, haiku, fable) and version: "claude-opus-4-7" and a provider's
+    "us.anthropic.claude-opus-4-7-v1:0" are ("opus", (4, 7)), the alias "opus" (also "opus[1m]") is the version
+    it starts now, and a name without a readable version (an old dated one) is (family, None)."""
     import re  # noqa: PLC0415
-    low = name.lower()
+    low = re.sub(r"\[[^\]]*\]$", "", name.strip().lower())  # "[1m]": the same model with a longer context
     fam = next((f for f in FAMILIES if f in low), None)
     if fam is None:
         return None, None
+    if low == fam:
+        return fam, ALIAS_VERSIONS[fam]
     m = re.search(fam + r"-(\d{1,2})(?:[-.](\d{1,2}))?(?!\d)", low)
     return fam, ((int(m.group(1)), int(m.group(2) or 0)) if m else None)
 
 
 def _same_model(a: str, b: str) -> bool:
-    fa, fb = _model_family(a)[0], _model_family(b)[0]
-    return a.lower() == b.lower() or (fa is not None and fa == fb)
+    """Is a `modelSettings` key the model that runs? Same family and version; only when neither name has a
+    readable version, the same family."""
+    (fa, va), (fb, vb) = _model_family(a), _model_family(b)
+    if fa is None or fb is None:
+        return a.strip().lower() == b.strip().lower()
+    if va is not None and vb is not None:
+        return fa == fb and va == vb
+    return fa == fb and va is None and vb is None
 
 
 def _user_effort_key_ignored(model: str) -> bool:
     fam, version = _model_family(model)
-    if fam is None:
-        return False
-    if version is None:  # an alias picks the newest model of its family; a dated old name has no version
-        return not any(c.isdigit() for c in model)
-    return version >= EFFORT_KEY_IGNORED_FROM[fam]
+    return fam is not None and version is not None and version >= EFFORT_KEY_IGNORED_FROM[fam]
 
 
 def claude_choices(folder: Path) -> tuple[bool, bool]:
@@ -445,11 +455,11 @@ def claude_choices(folder: Path) -> tuple[bool, bool]:
     `modelSettings` (where /effort saves a level)."""
     paths = claude_settings_files(folder)
     files = _json_files(paths)
-    env: dict = {}
-    for _, data in files:  # later files take precedence
+    # an `env` block replaces the shell's value, and later (higher) files win (env-vars, Precedence)
+    env = dict(os.environ)
+    for _, data in files:
         if isinstance(data.get("env"), dict):
             env.update({k: v for k, v in data["env"].items() if isinstance(v, str)})
-    env.update(os.environ)
 
     def var(name: str) -> str:
         return (env.get(name) or "").strip()

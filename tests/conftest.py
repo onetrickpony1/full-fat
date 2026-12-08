@@ -2,6 +2,10 @@ import json
 
 import pytest
 
+from full_fat import apps as _apps
+
+REAL_CLAUDE_MANAGED_DIR = _apps.claude_managed_dir  # the tests below get a stand-in
+
 SETTINGS_CPP = r'''
 #include "settings.h"
 Settings::Setting Settings::Values[] = {

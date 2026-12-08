@@ -241,6 +241,47 @@ def test_launch_keeps_the_administrators_choice(no_model_env, tmp_path):
     assert claude_cmd(folder) == ["claude", "Hi"]
 
 
+def test_a_saved_effort_counts_only_for_the_same_model_version(no_model_env):
+    import json
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    user = no_model_env / "claude-user" / "settings.json"
+    user.write_text(json.dumps({"modelSettings": {"claude-opus-4-7": {"effortLevel": "low"}}}))
+    assert claude_cmd(folder) == ["claude", "--model", "opus", "--effort", "high", "Hi"]  # opus is Opus 5.5
+    user.write_text(json.dumps({"model": "us.anthropic.claude-opus-4-7-v1:0",
+                                "modelSettings": {"claude-opus-4-7": {"effortLevel": "low"}}}))
+    assert claude_cmd(folder) == ["claude", "Hi"]
+    user.write_text(json.dumps({"model": "opus[1m]", "modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}}}))
+    assert claude_cmd(folder) == ["claude", "Hi"]
+    user.write_text(json.dumps({"model": "claude-3-5-sonnet-20241022",
+                                "modelSettings": {"claude-sonnet-5-5": {"effortLevel": "low"}}}))
+    assert claude_cmd(folder) == ["claude", "--effort", "high", "Hi"]
+
+
+def test_an_env_block_replaces_the_shells_value(no_model_env, monkeypatch):
+    import json
+    folder = no_model_env / "Full Fat"
+    folder.mkdir()
+    user = no_model_env / "claude-user" / "settings.json"
+    monkeypatch.setenv("ANTHROPIC_DEFAULT_MODEL", "haiku")  # ignored by Claude Code
+    user.write_text(json.dumps({"env": {"ANTHROPIC_DEFAULT_MODEL": "sonnet"}}))
+    assert claude_cmd(folder) == ["claude", "--effort", "high", "Hi"]
+    monkeypatch.delenv("ANTHROPIC_DEFAULT_MODEL")
+    monkeypatch.setenv("ANTHROPIC_MODEL", "sonnet")
+    user.write_text(json.dumps({"env": {"ANTHROPIC_MODEL": ""}}))  # an empty value counts as unset
+    assert claude_cmd(folder) == ["claude", "--model", "opus", "--effort", "high", "Hi"]
+
+
+def test_claude_managed_dir_per_system(monkeypatch):
+    from conftest import REAL_CLAUDE_MANAGED_DIR as real
+    assert real("linux") == Path("/etc/claude-code")
+    assert real("darwin") == Path("/Library/Application Support/ClaudeCode")
+    monkeypatch.setenv("ProgramFiles", r"D:\Programs")
+    assert real("win32") == Path(r"D:\Programs") / "ClaudeCode"
+    monkeypatch.delenv("ProgramFiles")
+    assert real("win32") == Path(r"C:\Program Files") / "ClaudeCode"
+
+
 def test_launch_keeps_the_active_codex_profiles_choice(no_model_env):
     folder = no_model_env / "Full Fat"
     folder.mkdir()
