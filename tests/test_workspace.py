@@ -428,3 +428,37 @@ def test_odd_manifest_files_are_ignored(tmp_path, p):
     m["files"] = ["x"]
     (tmp_path / ".full-fat.json").write_text(json.dumps(m))
     build(tmp_path, p)
+
+
+def test_one_removed_rule_keeps_the_record_trusted(tmp_path, p):
+    build(tmp_path, p)
+    sp = tmp_path / ".claude" / "settings.json"
+    s = json.loads(sp.read_text())
+    s["permissions"]["allow"] = s["permissions"]["allow"][1:]  # the user took one rule out
+    sp.write_text(json.dumps(s))
+    assert left(tmp_path)[".claude/settings.json"] is None
+    build(tmp_path, p)  # a rerun still knows what is Full Fat's
+    assert left(tmp_path)[".claude/settings.json"] is None
+
+
+def test_an_untrusted_record_still_says_whether_the_file_was_there(tmp_path, p):
+    build(tmp_path, p)  # Full Fat made the file
+    sp = tmp_path / ".claude" / "settings.json"
+    sp.write_text(json.dumps({"permissions": {"deny": ["Bash"]}}))  # made again by the user
+    build(tmp_path, p)
+    rec = workspace.read_manifest(tmp_path)["merged"][".claude/settings.json"]
+    assert rec["existed"] is False and "Bash" not in rec["added"]["permissions.deny"]
+
+
+def test_an_unreadable_old_file_is_left_to_the_user(tmp_path, p, monkeypatch):
+    build(tmp_path, p)
+    del p.personas["evelyn"]
+    real = Path.read_bytes
+
+    def read_bytes(self):
+        if self.name == "evelyn.md":
+            raise PermissionError("no")
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    res = build(tmp_path, p)
+    assert res.dropped == ["jasp/personas/evelyn.md"] and (tmp_path / "jasp/personas/evelyn.md").exists()

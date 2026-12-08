@@ -344,19 +344,25 @@ def guess_added(rel: str, data: dict) -> dict:
 
 
 def _holds(data: dict, added: dict) -> bool:
-    """The file still has every list item the record says Full Fat added (you may have changed a value)."""
-    for key in LIST_KEYS:
+    """The file still has at least one of the JASP tool rules the record says Full Fat added. Nobody writes
+    those by hand (a merge takes them out of your lists), so a file without any was made again by you. A record
+    without such rules (.mcp.json) has nothing to check."""
+    ours = False
+    for key in ("permissions.allow", "permissions.ask"):
         items = added.get(key)
-        if isinstance(items, list) and items:
+        items = items if isinstance(items, list) else []
+        rules = [x for x in items if isinstance(x, str) and x.startswith("mcp__jasp")]
+        if rules:
+            ours = True
             cur = _get(data, key)
-            if not isinstance(cur, list) or any(x not in cur for x in items):
-                return False
-    return True
+            if isinstance(cur, list) and any(x in cur for x in rules):
+                return True
+    return not ours
 
 
 def previous_record(rel: str, data: dict, text: str | None, manifest: dict) -> dict | None:
     """The record of what Full Fat added to the file last time, if it can be trusted: the file is exactly as
-    Full Fat left it, or it still holds everything Full Fat added (you only added to it or changed a value).
+    Full Fat left it, or it still holds one of the JASP tool rules Full Fat added (_holds).
     A file you deleted and made again is not Full Fat's. A manifest from Full Fat 0.1.0, which has no record:
     the entries Full Fat writes, as if Full Fat had made the file. None: nothing in the file is Full Fat's."""
     merged = manifest.get("merged") if isinstance(manifest.get("merged"), dict) else {}
@@ -520,7 +526,8 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
         # A copy that is exactly the template counts too, but only in a folder from Full Fat 0.1.0 (which did not
         # list it after a rerun), never in a folder Full Fat sets up for the first time.
         old_folder = bool(manifest) and "merged" not in manifest and "CLAUDE.md" not in old_hashes
-        if old_hashes.get("CLAUDE.md") == sha(cur_claude) or (old_folder and cur_claude == template("claude-md.txt")):
+        old_copy = old_folder and cur_claude == template("claude-md.txt")
+        if old_hashes.get("CLAUDE.md") == sha(cur_claude) or old_copy:
             new_hashes["CLAUDE.md"] = sha(cur_claude)
     else:
         write_text("CLAUDE.md", template("claude-md.txt"))
@@ -569,12 +576,15 @@ def build(folder: Path, prompts: Prompts, persona: str, careful: bool, host: str
         path = folder / rel
         if not _inside(folder, path):
             continue
-        if hashlib.sha256(path.read_bytes()).hexdigest() == digest:
-            path.unlink()
-            result.removed.append(rel)
-            _remove_empty_parents(folder, path)
-        else:
-            result.dropped.append(rel)
+        try:
+            if hashlib.sha256(path.read_bytes()).hexdigest() == digest:
+                path.unlink()
+                result.removed.append(rel)
+                _remove_empty_parents(folder, path)
+                continue
+        except OSError:
+            pass
+        result.dropped.append(rel)
 
     write_json(manifest_path, {"full_fat": __version__, "jasp_ref": prompts.ref, "persona": persona,
                                 "careful": careful, "host": host, "port": port, "files": new_hashes,
@@ -594,7 +604,10 @@ def _before_merge(folder: Path, rel: str, manifest: dict) -> dict:
     data = data if isinstance(data, dict) else {}
     rec = previous_record(rel, data, text, manifest) if text is not None else None
     if rec is None:
-        rec = {"added": {}, "existed": os.path.lexists(path), "created": []}
+        # an earlier record that can't be trusted still says whether the file was there before Full Fat
+        old = manifest.get("merged", {}).get(rel) if isinstance(manifest.get("merged"), dict) else None
+        existed = old.get("existed") is not False if isinstance(old, dict) else os.path.lexists(path)
+        rec = {"added": {}, "existed": existed, "created": []}
     created = [c for c in CONTAINERS[rel] if c in rec["created"] or _get(data, c) is _MISSING]
     return {"existed": rec["existed"], "created": created, "old_added": rec["added"]}
 

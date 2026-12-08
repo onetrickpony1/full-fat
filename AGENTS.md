@@ -32,8 +32,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   (`added`; list keys: the items; other keys: the value, taken out only while unchanged), the tables and
   lists it made (`created`, pruned only when empty) and whether the file was there before (`existed`: then it
   is never deleted). Something already there counts as Full Fat's only when an earlier run recorded it and
-  that record is trusted (`previous_record`): the file's hash matches, or it still holds every list item Full
-  Fat added (a file the user deleted and made again is theirs). Uninstall takes that out (`workspace.unmerge`)
+  that record is trusted (`previous_record`): the file's hash matches, or it still holds at least one
+  `mcp__jasp*` allow or ask rule Full Fat added (nobody writes those by hand, and a merge takes them out of the
+  user's lists; a file the user deleted and made again is theirs). An untrusted record still gives `existed`. Uninstall takes that out (`workspace.unmerge`)
   and deletes the file only when it is empty and Full Fat made it. A linked (symlinked) JSON file is left
   alone with a line saying so. A manifest without `merged` (Full Fat 0.1.0): a file whose hash matches loses
   the entries Full Fat writes (`guess_added`) as if Full Fat had made it, a changed one is kept whole, and a
@@ -52,8 +53,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   lost): state key `codex_trust_added` lists every folder it trusted (Full Fat 0.1.0 stored one string, read as a
   list of one). When setup made `config.toml` itself (`codex_config_made`), uninstall deletes it if nothing is
   left in it, and the `config.toml.before-full-fat` backup setup made of it if that holds only Full Fat's own
-  trust blocks; when setup made `~/.codex` too (`codex_home_made`), that goes if it is empty then. Uninstall
-  only cleans the chat folder in state `dir`; earlier folders from the trust list are named as left alone. Claude Code has no supported trust setting, so don't edit `~/.claude.json`.
+  trust blocks and setup made it (`codex_backup_made`); when setup made `~/.codex` too (`codex_home_made`),
+  that goes if it is empty then. Uninstall only cleans the chat folder in state `dir`; earlier folders from the
+  trust list are named as left alone. Claude Code has no supported trust setting, so don't edit
+  `~/.claude.json`.
 - **The chat folder's name has a space** (`Full Fat`). Quote it in every script and command, and wrap paths in
   `ui.keep()` in messages, or the line wrapping splits them.
 - **Launchers are only removed or replaced if the state key `launchers` records them** and they still hold
