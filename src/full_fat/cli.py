@@ -733,6 +733,10 @@ def console_close_guard(store: jasp.Store | None, console=None):
             console.remove(closing)
 
 
+def _reason(e: OSError) -> str:
+    return e.strerror or str(e)
+
+
 def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait) -> bool:
     if ping(host, port):
         return True
@@ -753,13 +757,23 @@ def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait) -> bool
         waiting(ui, "  Waiting for JASP to close...", lambda: not is_running())
         time.sleep(2)  # let JASP finish quitting
     try:
-        on = link.switch_on(store)
+        link.remember(store)
     except OSError as e:
-        name = str(getattr(e, "filename", None) or "").removesuffix(jasp.TMP_SUFFIX)
-        where = f" ({keep(name)})" if name else ""
-        ui.problem(f"Full Fat could not switch JASP's connection on, because it could not change JASP's "
-                   f"settings: {getattr(e, 'strerror', None) or e}{where}.")
-        ui.say("  Check that you can change JASP's settings (or ask whoever manages this computer), then try again.")
+        ui.problem(f"Full Fat could not save its own records in {keep(state.config_dir())}: {_reason(e)}.")
+        ui.say("  Check that there is free disk space and that you can change that folder, then try again.")
+        return False
+    try:
+        with SETTING_LOCK:
+            on = link.switch_on(store)
+    except OSError as e:
+        if store.kind == "defaults":
+            ui.problem("Full Fat could not switch JASP's connection on, because macOS did not accept the change "
+                       "to JASP's settings.")
+        else:
+            ui.problem(f"Full Fat could not switch JASP's connection on, because it could not change JASP's "
+                       f"settings in {keep(store.path)}: {_reason(e)}.")
+        ui.say("  Check that you can change JASP's settings (or ask whoever manages this computer), then try "
+               "again.")
         return False
     if not on:
         ui.problem("Full Fat changed the setting, but JASP's settings still say it is off.")

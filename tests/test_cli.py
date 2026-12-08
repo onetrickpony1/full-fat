@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1354,14 +1355,31 @@ def test_launch_exits_1_when_jasps_settings_cannot_be_written(env, monkeypatch, 
     monkeypatch.setattr(jasp, "running", w.running)
     monkeypatch.setattr(apps, "signed_in", lambda app, exe: True)
 
-    def refuse(self, key, value):  # as Store.set does when macOS's defaults write fails
-        raise OSError("defaults write failed: Could not write domain org.jasp-stats.JASP")
-    monkeypatch.setattr(jasp.Store, "set", refuse)
+    def locked(self, key, value):  # a JASP.ini that Windows keeps locked
+        raise PermissionError(13, "Permission denied", str(conf) + ".full-fat-tmp")
+    monkeypatch.setattr(jasp.Store, "set", locked)
     capsys.readouterr()
     assert cli.main(["launch", "--yes"]) == 1
     out = capsys.readouterr().out
-    assert "could not switch JASP's connection on" in out and "Could not write domain" in out
+    assert "could not switch JASP's connection on" in out and "Permission denied" in out
+    assert "Traceback" not in out and "full-fat-tmp" not in out
     assert conf.read_text() == REAL
+
+
+def test_connect_on_a_mac_does_not_show_defaults_output(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    w = World(conf)
+    monkeypatch.setattr(jasp, "open_jasp", lambda _j: pytest.fail("opened JASP without its connection"))
+    monkeypatch.setattr(jasp, "run", lambda cmd, timeout=20: subprocess.CompletedProcess(cmd, 1, "", "not found"))
+
+    def refuse(self, key, value):  # as Store.set does when macOS's defaults write fails
+        raise OSError("defaults write failed: Could not write domain org.jasp-stats.JASP")
+    monkeypatch.setattr(jasp.Store, "set", refuse)
+    mac = jasp.Jasp(found=True, flavour="mac", stores=[jasp.Store("defaults", "JASP", domain=jasp.MAC_DOMAIN)])
+    assert not cli.connect(mac, "h", 1, UI(yes=True), is_running=w.running, ping=w.ping)
+    out = capsys.readouterr().out
+    assert "could not switch JASP's connection on" in out and "macOS did not accept the change" in out
+    assert "Could not write domain" not in out and "off again" not in out
 
 
 def test_a_failed_settings_write_leaves_no_temp_file(tmp_path, monkeypatch):
@@ -1374,3 +1392,19 @@ def test_a_failed_settings_write_leaves_no_temp_file(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         store_of(conf).set(jasp.KEY_ENABLED, True)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["JASP.ini"] and conf.read_text() == REAL
+
+
+def test_connect_says_when_full_fats_own_folder_cannot_be_written(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    w = World(conf)
+    monkeypatch.setattr(jasp, "open_jasp", lambda _j: pytest.fail("opened JASP without its connection"))
+
+    def full(update):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(state, "save", full)
+    assert not cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=w.running,
+                           ping=w.ping)
+    out = capsys.readouterr().out
+    assert "could not save its own records" in out and "No space left" in out
+    assert "JASP's settings" not in out and "off again" not in out
+    assert conf.read_text() == REAL

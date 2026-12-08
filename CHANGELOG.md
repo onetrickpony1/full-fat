@@ -213,8 +213,8 @@
   JASP on JASP's port no longer makes the check crash.
 - **A chat start explains when JASP's settings can't be changed.** When Full Fat could not write JASP's settings
   (a read-only or locked settings file, or macOS refusing the change), the chat start ended with a Python error
-  and could leave a `.full-fat-tmp` file in JASP's folder. It now says in plain words what went wrong and where,
-  leaves the setting as it was, and stops.
+  and could leave a `.full-fat-tmp` file in JASP's folder. It now says in plain words what went wrong and where
+  (JASP's settings or Full Fat's own folder), leaves the setting as it was, and stops.
 - **Closing the Terminal while Full Fat opens JASP no longer leaves JASP's connection on.** Closing the window,
   logging out or shutting down while Full Fat opened JASP or waited for it to answer left the setting switched
   on, so every later JASP start had its connection on. Full Fat now switches it off first, also when the
