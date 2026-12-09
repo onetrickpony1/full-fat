@@ -113,6 +113,27 @@ def test_a_second_ctrl_c_does_not_stop_switching_off(conf, monkeypatch):
     assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
 
 
+def test_ctrl_break_on_windows_stops_like_ctrl_c_and_switches_the_setting_off(conf, monkeypatch):
+    """Windows ends a program at once on Ctrl+Break unless it handles SIGBREAK (only Windows has it: elsewhere a
+    spare signal stands in, with Windows' list of stop signals)."""
+    if not hasattr(signal, "SIGBREAK"):
+        monkeypatch.setattr(signal, "SIGBREAK", signal.SIGUSR1, raising=False)
+        monkeypatch.setattr(cli.StopSignals, "NAMES", cli.StopSignals.WINDOWS_NAMES)
+    before = signal.getsignal(signal.SIGBREAK)
+    up = []
+    monkeypatch.setattr(jasp, "open_jasp", lambda j: up.append(True) or True)
+
+    def ping(h, p):
+        if up:
+            assert store_of(conf).enabled()  # on while JASP opens
+            signal.raise_signal(signal.SIGBREAK)  # Ctrl+Break while Full Fat waits for JASP
+        return False
+    with pytest.raises(KeyboardInterrupt):
+        cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=lambda: bool(up), ping=ping)
+    assert up and conf.read_text() == REAL
+    assert signal.getsignal(signal.SIGBREAK) == before
+
+
 class FakeConsole:
     """Stands in for Windows' SetConsoleCtrlHandler."""
 
@@ -127,7 +148,7 @@ class FakeConsole:
 
 
 @pytest.mark.parametrize("event,switched", [(2, True), (5, True),
-                                            (6, True), (0, False), (1, False)])
+                                            (6, True), (0, False), (1, True)])
 def test_closing_the_windows_console_switches_the_setting_off(conf, event, switched):
     store = store_of(conf)
     console = FakeConsole()

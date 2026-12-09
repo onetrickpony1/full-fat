@@ -14,8 +14,9 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   runs (`cli.StopSignals`, handlers not SIG_IGN so JASP gets the defaults). Only the first signal stops it,
   later ones wait until the switch-off is done (a shell may send SIGHUP twice). Helper programs such as
   `defaults` run in a session of their own (`jasp.run`), so the Terminal's hang-up doesn't kill them, and a
-  macOS store is written without reading it first. On Windows, closing the console window switches it off in a
-  SetConsoleCtrlHandler handler (`cli.console_close_guard`, not tried on a real Windows machine). Windows sends
+  macOS store is written without reading it first. On Windows, Ctrl+Break (SIGBREAK) stops it like Ctrl+C, and
+  closing the console window or Ctrl+Break switches it off in a SetConsoleCtrlHandler handler
+  (`cli.console_close_guard`, not tried on a real Windows machine). Windows sends
   logoff and shutdown only to console programs without user32.dll, which Python's ssl loads, so those are not
   covered. The handler and the main thread take `cli.SETTING_LOCK` to change the setting, and once the window
   is closing the main thread no longer switches it on (`cli.WINDOW_CLOSING`). Setup only backs up JASP's

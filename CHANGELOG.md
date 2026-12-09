@@ -15,6 +15,9 @@
 
 - **Setup no longer names subscription plans.** It offered "Claude (Pro or Max)" and "ChatGPT (Plus or Pro)",
   which left out other paid plans. It now says Claude or ChatGPT, and the README asks for a paid subscription.
+- **Ctrl+Break on Windows switches JASP's connection off again.** Pressing Ctrl+Break while Full Fat waited for
+  JASP ended Full Fat at once, and JASP's connection stayed on for every later JASP start. Full Fat now stops on
+  Ctrl+Break the way it does on Ctrl+C, and switches the setting off first. Not tried on Windows.
 - **Switch-off and uninstall problems are explained plainly.** When Full Fat could not switch JASP's connection
   off again, get JASP ready at setup, or put JASP's setting back at uninstall, it showed the raw error: on a Mac
   the settings tool's own output, for a settings file Full Fat's temporary file name. It now says what failed,

@@ -734,9 +734,11 @@ class StopSignals:
     Ctrl+C does, so the setting is switched off first. Only the first signal stops it: any later one (a Terminal
     often sends SIGHUP twice) is kept for later, so it cannot cut the switch-off short. Inside held(), the first
     signal waits too, until the block is done. Handlers, not SIG_IGN, so JASP started from here gets the
-    default for each."""
+    default for each. On Windows Ctrl+Break (SIGBREAK) stops it like Ctrl+C: without a handler Windows would end
+    Full Fat at once."""
 
     NAMES = ("SIGINT", "SIGHUP", "SIGTERM")
+    WINDOWS_NAMES = ("SIGINT", "SIGBREAK")
 
     def __init__(self):
         self.old: dict[int, object] = {}
@@ -749,12 +751,12 @@ class StopSignals:
             self.pending = self.pending or signum
             return
         self.stopping = True
-        if signum == signal.SIGINT:
+        if signum in (signal.SIGINT, getattr(signal, "SIGBREAK", None)):
             raise KeyboardInterrupt
         raise SystemExit(128 + signum)
 
     def __enter__(self) -> "StopSignals":
-        names = self.NAMES if os.name != "nt" else ("SIGINT",)
+        names = self.NAMES if os.name != "nt" else self.WINDOWS_NAMES
         for n in [getattr(signal, n) for n in names if hasattr(signal, n)]:
             try:
                 self.old[n] = signal.signal(n, self._stop)
@@ -779,7 +781,7 @@ class StopSignals:
                 self._stop(n, None)
 
 
-CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT = 2, 5, 6
+CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT = 1, 2, 5, 6
 
 
 class _WindowsConsole:
@@ -809,15 +811,17 @@ def console_close_guard(store: jasp.Store | None, console=None, owns=lambda: Tru
     for it). Windows first calls the handlers set with SetConsoleCtrlHandler, on a thread of their own, and
     gives them about 5 seconds: this one switches JASP's connection setting off. Logoff and shutdown are
     handled the same way, but Windows sends them only to console programs that have not loaded user32.dll,
-    and Python's ssl loads it, so only closing the window is promised. The handler returns False, so Windows
-    then ends Full Fat as usual, and Ctrl+C still reaches Python. console stands in for Windows in tests. owns:
-    whether this launch holds the launch lock (another launch's setting is left alone)."""
+    and Python's ssl loads it, so only closing the window is promised. Ctrl+Break is handled the same way, in
+    case Python has no SIGBREAK handler (StopSignals sets one on the main thread). The handler returns False, so
+    Windows then ends Full Fat as usual (or Python sees Ctrl+Break, and its `finally` switches the setting off
+    again too), and Ctrl+C still reaches Python. console stands in for Windows in tests. owns: whether this launch
+    holds the launch lock (another launch's setting is left alone)."""
     if store is None or (console is None and os.name != "nt"):
         yield
         return
 
     def closing(event: int) -> bool:
-        if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT) and owns():
+        if event in (CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT) and owns():
             locked = SETTING_LOCK.acquire(timeout=4)  # the main thread may be writing; Windows waits about 5 s
             WINDOW_CLOSING.set()
             try:
