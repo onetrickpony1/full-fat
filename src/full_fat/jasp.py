@@ -508,6 +508,22 @@ def _read(path: Path) -> str:
 TMP_SUFFIX = ".full-fat-tmp"
 
 
+_WINDOWS = os.name == "nt"
+
+
+def _replace(src: Path, dst: Path, tries: int = 20) -> None:
+    """os.replace, tried again for a moment on Windows, where it fails while another program (JASP, a virus
+    scanner, or Full Fat reading the file in another thread) has the file open."""
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if not _WINDOWS or i == tries - 1:
+                raise
+            time.sleep(0.1)
+
+
 def _atomic_write(path: Path, text: str) -> None:
     """Replace the file safely: through a symlink to the real file, keeping its permissions."""
     real = Path(os.path.realpath(path))
@@ -518,7 +534,7 @@ def _atomic_write(path: Path, text: str) -> None:
             f.write(text)
         if real.exists():
             shutil.copymode(real, tmp)
-        os.replace(tmp, real)
+        _replace(tmp, real)
     except BaseException:  # a full disk or a locked file: leave nothing behind in JASP's folder
         with contextlib.suppress(OSError):
             tmp.unlink()

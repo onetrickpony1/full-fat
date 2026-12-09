@@ -130,3 +130,21 @@ def test_a_lock_held_for_good_does_not_leave_the_setting_on(conf, monkeypatch):
         assert conf.read_text() == "[General]\nfoo=1\n" and lock_of(conf).exists()
     finally:
         os.close(fd)
+
+
+def test_a_replace_refused_for_a_moment_on_windows_is_tried_again(tmp_path, monkeypatch):
+    """Windows refuses to replace a file another program has open; the write tries again for a moment."""
+    target = tmp_path / "JASP.conf"
+    target.write_text("old")
+    real, calls = os.replace, []
+
+    def busy_once(src, dst):
+        calls.append(dst)
+        if len(calls) == 1:
+            raise PermissionError(13, "Permission denied")
+        real(src, dst)
+    monkeypatch.setattr(jasp.os, "replace", busy_once)
+    monkeypatch.setattr(jasp, "_WINDOWS", True)
+    monkeypatch.setattr(jasp.time, "sleep", lambda s: None)
+    jasp._atomic_write(target, "new")
+    assert target.read_text() == "new" and len(calls) == 2

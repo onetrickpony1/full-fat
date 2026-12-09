@@ -13,6 +13,10 @@
 
 ### Fixes
 
+- **Changing JASP's settings on Windows no longer fails when the file is open for a moment.** Windows refuses to
+  replace a file that another program, such as a virus scanner, has open, and the change stopped with "Permission
+  denied". Full Fat now tries again for up to two seconds.
+
 - **Setup no longer names subscription plans.** It offered "Claude (Pro or Max)" and "ChatGPT (Plus or Pro)",
   which left out other paid plans. It now says Claude or ChatGPT, and the README asks for a paid subscription.
 - **Ctrl+Break on Windows switches JASP's connection off again.** Pressing Ctrl+Break while Full Fat waited for
