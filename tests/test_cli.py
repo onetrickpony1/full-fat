@@ -1199,9 +1199,11 @@ def home_0_1_0(env, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    (tmp_path / "JASP").mkdir()
-    conf.replace(tmp_path / "JASP" / "JASP.conf")
-    return home / "Full Fat", tmp_path / "JASP" / "JASP.conf"
+    # not tmp_path / "JASP": that is env's "jasp" folder where names ignore case (Windows, macOS)
+    jasp_dir = tmp_path / "settings" / "JASP"
+    jasp_dir.mkdir(parents=True)
+    conf.replace(jasp_dir / "JASP.conf")
+    return home / "Full Fat", jasp_dir / "JASP.conf"
 
 
 def test_uninstall_after_an_update_from_0_1_0_cleans_both_chat_folders(env, home_0_1_0, capsys):
@@ -1575,11 +1577,12 @@ def test_open_in_app_without_the_app_uses_the_terminal(env, monkeypatch, capsys)
 
 @pytest.mark.skipif(os.name == "nt", reason="a POSIX shell stand-in")
 def test_a_file_only_codex_reads_is_no_mistake(env, monkeypatch, capsys):
-    # TOML 1.1 (a trailing comma in an inline table): Python's reader refuses it, a newer Codex may not
+    # Python's reader refuses the file and the stand-in Codex reads it, as a newer Codex reads newer TOML. Two
+    # commas in a row are wrong in every TOML version: Python 3.15's reader knows TOML 1.1's trailing comma.
     tmp_path, conf = env
     cfg = tmp_path / "codex-home" / "config.toml"
     cfg.parent.mkdir()
-    cfg.write_text("a = {b = 1,}\n")
+    cfg.write_text("a = {b = 1,,}\n")
     fake = tmp_path / "bin" / "codex"
     fake.write_text("#!/bin/sh\nexit 0\n")
     fake.chmod(0o755)
@@ -1597,14 +1600,14 @@ def test_the_app_route_only_hints_at_a_codex_settings_mistake(env, monkeypatch, 
     tmp_path, conf = env
     cfg = tmp_path / "codex-home" / "config.toml"
     cfg.parent.mkdir()
-    cfg.write_text("a = {b = 1,}\n")
+    cfg.write_text("a = {b = 1,,}\n")
     monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
+    pretend_uv_is_installed(monkeypatch)  # setup reports a missing uv as a problem too
     assert cli.main(app_setup_args(tmp_path, conf)) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "Full Fat could not read Codex's own settings file" in out and "line 1" in out
     assert "Problem" not in out and no_config_word(out)
     monkeypatch.setattr(jasp, "ping", lambda h, p, timeout=3: False)
-    pretend_uv_is_installed(monkeypatch)
     assert cli.main(["doctor"]) == 0
     assert "Full Fat could not read Codex's own settings file" in capsys.readouterr().out
 
