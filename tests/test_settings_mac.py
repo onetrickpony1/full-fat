@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import uuid
@@ -58,7 +59,11 @@ def test_a_mac_setting_switched_off_since_is_noticed_only_when_read(monkeypatch)
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS defaults")
-def test_real_defaults_roundtrip(tmp_path):
+def test_real_defaults_roundtrip(tmp_path, monkeypatch):
+    # defaults keeps the settings in the account's real home whatever HOME says, so the plist is looked for
+    # there; the domain is a throwaway one, deleted below
+    import pwd  # noqa: PLC0415
+    monkeypatch.setenv("HOME", pwd.getpwuid(os.getuid()).pw_dir)
     domain = f"org.full-fat.test-{uuid.uuid4().hex[:8]}"
     s = Store("defaults", "test", domain=domain)
     try:
