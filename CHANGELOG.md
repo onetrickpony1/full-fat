@@ -15,6 +15,10 @@
 
 - **Setup no longer names subscription plans.** It offered "Claude (Pro or Max)" and "ChatGPT (Plus or Pro)",
   which left out other paid plans. It now says Claude or ChatGPT, and the README asks for a paid subscription.
+- **Switch-off and uninstall problems are explained plainly.** When Full Fat could not switch JASP's connection
+  off again, get JASP ready at setup, or put JASP's setting back at uninstall, it showed the raw error: on a Mac
+  the settings tool's own output, for a settings file Full Fat's temporary file name. It now says what failed,
+  where (JASP's settings or Full Fat's own folder) and what to do, as the switch-on already did.
 - **Setup now notices a Windows junction on Python 3.11 too.** Only Python 3.12 and later can tell a junction
   from a folder with `Path.is_junction`, so on 3.11 setup wrote through a junction named `.claude` or `.codex` in
   the chat folder. It now reads the reparse tag instead. Not tried on Windows.
