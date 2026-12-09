@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -44,9 +45,11 @@ def test_default_folder_and_icon(home, capsys):
     assert (folder / "AGENTS.md").read_text().startswith("# Full Fat\n")
     st = state.load()
     assert st["dir"] == str(folder) and st["launchers"]
-    assert Path(st["launchers"][0]).stem == "Full Fat" and Path(st["launchers"][0]).parent == h / "Desktop"
+    # on Windows the first one is the script in Full Fat's own folder, for an older pinned icon
+    icon = next(x for x in st["launchers"] if Path(x).parent == h / "Desktop")
+    assert Path(icon).stem == "Full Fat"
     out = capsys.readouterr().out
-    assert str(folder) in out and st["launchers"][0] in out  # not split by the line wrapping
+    assert str(folder) in out and icon in out  # not split by the line wrapping
     codex = (Path(os.environ["CODEX_HOME"]) / "config.toml").read_text()
     assert tomllib.loads(codex)["projects"][str(folder)] == {"trust_level": "trusted"}
 
@@ -113,21 +116,26 @@ def test_launcher_really_passes_the_spaced_folder(tmp_path, monkeypatch):
     here = tmp_path / "some dir"
     here.mkdir()
     record = here / "record.py"
-    record.write_text("import json, sys\nopen(sys.argv[1], 'w').write(json.dumps(sys.argv[2:]))\n")
+    record.write_text("import json, os, sys\nopen(sys.argv[1] + '.t', 'w').write(json.dumps(sys.argv[2:]))\n"
+                      "os.replace(sys.argv[1] + '.t', sys.argv[1])\n")
     seen = here / "seen.json"
     monkeypatch.setattr(launcher, "full_fat_command", lambda: [sys.executable, str(record), str(seen)])
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
     folder = tmp_path / "Full Fat"
-    made = launcher.create(folder, desktop=here)[0]
-    if made.suffix == ".lnk":  # Windows: the shortcut opens the script in Full Fat's own folder
-        made = launcher.create(folder, desktop=here)[1]
+    # Windows: the script in Full Fat's own folder, the same one the Desktop gets when there is no shortcut
+    made = next(p for p in launcher.create(folder, desktop=here) if p.suffix in (".desktop", ".command", ".cmd"))
     if made.suffix == ".desktop":
         cmd = desktop_exec_args(next(x[5:] for x in made.read_text().splitlines() if x.startswith("Exec=")))
         assert f"\nPath={folder}\n" in made.read_text()
     else:
         cmd = [str(made)]
     subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, timeout=30)
-    assert json.loads(seen.read_text()) == ["launch", "--dir", str(folder)]
+    deadline = time.monotonic() + 30  # on Windows, start returns at once and Full Fat runs in its own window
+    while not seen.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    # the Windows script holds no folder: launch takes the one setup recorded
+    want = ["launch", "--window"] if made.suffix == ".cmd" else ["launch", "--dir", str(folder)]
+    assert json.loads(seen.read_text()) == want
 
 
 @pytest.mark.real_connector

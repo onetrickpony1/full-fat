@@ -49,9 +49,11 @@ def test_create_here(tmp_path, monkeypatch):
     desk = tmp_path / "Desktop"
     desk.mkdir()
     made = launcher.create(tmp_path / "Full Fat", desktop=desk)
-    assert made and made[0].parent == desk and "Full Fat" in made[0].name
+    # on Windows the first one is the script in Full Fat's own folder, for an older pinned icon
+    on_desk = [p for p in made if p.parent == desk]
+    assert on_desk and "Full Fat" in on_desk[0].name
     if os.name != "nt":
-        assert made[0].stat().st_mode & stat.S_IXUSR
+        assert on_desk[0].stat().st_mode & stat.S_IXUSR
 
 
 def test_shell_command_for_pasting():
