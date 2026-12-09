@@ -143,14 +143,16 @@ def _join(bom: str, rows: list[list[str]], nl: str) -> str:
 # - the same key twice: the last one wins;
 # - a value has quotes, escapes and ",": a value with an unquoted "," is a list;
 # - keys and section names ignore case on Windows only (qsettings_p.h);
-# - QVariant::toBool: a text is on unless it is empty, "0" or "false" in any case, and a list is off.
+# - QVariant::toBool: a text is on unless it is empty, "0" or "false" in any case, and a list is off;
+# - QString::fromUtf8 drops a byte order mark (U+FEFF) at the start of a key, a section name or a value.
 _SPACE = " \t\n\r"
 _SPECIAL = "\n\r\";=\\"
 _TRIM = " \t\n\v\f\r"  # QByteArrayView::trimmed
 _ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", '"': '"', "?": "?",
             "'": "'", "\\": "\\"}
 _HEX = "0123456789abcdefABCDEF"
-_NOT_TEXT = object()  # a value Qt reads as something other than text (a rectangle, a date, a list ...)
+_NOT_TEXT = object()  # a value Qt reads as something other than text (a rectangle, a list ...): off
+_UNKNOWN = object()  # Qt's binary form (@Variant, @DateTime), which Full Fat doesn't decode: counted as on
 
 
 class SettingsNotUnderstood(OSError):
@@ -206,6 +208,7 @@ def _ini_lines(text: str, pos: int):
 
 def _ini_key(raw: str) -> str:
     """Port of iniUnescapedKey: "\\" is "/", %XX and %UXXXX are characters."""
+    raw = raw.removeprefix(BOM)  # QString::fromUtf8
     out, i, n = [], 0, len(raw)
     while i < n:
         ch = raw[i]
@@ -237,8 +240,8 @@ def _chop(s: str, limit: int) -> str:
 
 
 def _ini_value(raw: str):
-    """Port of iniUnescapedStringList and stringToVariant: a str, a list of str, None (Qt's @Invalid()) or
-    _NOT_TEXT."""
+    """Port of iniUnescapedStringList and stringToVariant: a str, a list of str, None (Qt's @Invalid()),
+    _NOT_TEXT or _UNKNOWN."""
     cur, items, in_quotes, quoted = "", None, False, False
     i, n = 0, len(raw)
 
@@ -250,6 +253,7 @@ def _ini_value(raw: str):
     i = skip(i)
     limit = 0
     cut_short = False  # Qt's "goto end": the trailing spaces are not chopped
+    first_chunk = True  # Qt's UTF-8 decoder drops a byte order mark at the start of the first text it decodes
     while i < n:
         c = raw[i]
         if c == "\\":
@@ -303,7 +307,10 @@ def _ini_value(raw: str):
             j = i + 1
             while j < n and raw[j] not in '\\",':
                 j += 1
-            cur += raw[i:j]
+            chunk = raw[i:j]
+            if first_chunk:
+                chunk, first_chunk = chunk.removeprefix(BOM), False
+            cur += chunk
             i = j
     if not cut_short and not quoted:
         cur = _chop(cur, limit)
@@ -323,7 +330,7 @@ def _qt_variant(s: str):
             if s.startswith("@String("):
                 return s[8:-1]
             if s.startswith(("@Variant(", "@DateTime(")):
-                return _NOT_TEXT  # Qt's binary form: Full Fat doesn't read it and counts it as off
+                return _UNKNOWN
             for name, count in (("@Rect(", 4), ("@Size(", 2), ("@Point(", 2)):
                 if s.startswith(name) and len(s[len(name):-1].split(" ")) == count:
                     return _NOT_TEXT
@@ -384,6 +391,12 @@ def _ini_others(text: str, key: str) -> dict:
     return out
 
 
+def ini_enabled(text: str, key: str) -> bool:
+    """Is the key on for JASP? A value in Qt's binary form counts as on: Full Fat then switches it off."""
+    found = _ini_find(text, key)
+    return bool(found) and (found[-1][1] is _UNKNOWN or qt_bool(found[-1][1]))
+
+
 def ini_get(text: str, key: str) -> str | None:
     """The value Qt reads for a General key, as text (None when the key is not there). A value that is not text
     (a list, Qt's @Invalid() or binary form) reads as ""."""
@@ -405,7 +418,8 @@ def _cut(text: str, start: int, end: int) -> str:
     """Take one logical line out: its whole row when nothing else is on it, else only the line (a ";" comment
     after it stays as a comment)."""
     lo, hi, after = _row_bounds(text, start, end)
-    if not text[lo:start].strip(" \t") and not text[end:hi].strip(" \t"):
+    if not text[lo:start].strip(" \t") and not text[end:hi].strip(" \t") and \
+            not (lo == 0 and text.startswith(BOM, after)):  # a U+FEFF that comes first would count as the file's
         return text[:lo] + text[after:]
     return text[:start] + text[end:]
 
@@ -715,9 +729,10 @@ def _release_lock(lock: Path, fd: int) -> None:
 
 
 @contextlib.contextmanager
-def qt_lock(path: Path):
+def qt_lock(path: Path, anyway: bool = False):
     """Hold Qt's lock for an INI settings file (QLockFile "<file>.lock"), waiting while another program holds
-    it. The lock sits next to the path as given: QSettings doesn't follow links for it."""
+    it. The lock sits next to the path as given: QSettings doesn't follow links for it. anyway: when the wait runs
+    out, go on without the lock instead of raising SettingsLocked (a switch-off must not be left undone)."""
     lock = Path(os.path.abspath(path) + ".lock")
     deadline = time.monotonic() + QT_LOCK_WAIT
     pause = 0.02
@@ -729,6 +744,9 @@ def qt_lock(path: Path):
         if st is not None and _remove_stale(lock, st):
             continue
         if time.monotonic() > deadline:
+            if anyway:
+                yield
+                return
             raise SettingsLocked(errno.EBUSY, "another program kept them locked for too long")
         time.sleep(pause)
         pause = min(pause * 2, 0.5)
@@ -776,6 +794,11 @@ class Store:
         return {"1": "true", "0": "false"}.get(v, v)
 
     def enabled(self) -> bool:
+        if self.kind == "ini":
+            try:
+                return self.exists() and ini_enabled(_read(self.path), KEY_ENABLED)
+            except OSError:
+                return False
         return qt_bool(self.get(KEY_ENABLED))
 
     def backup(self, folder: Path) -> Path | None:
@@ -794,28 +817,29 @@ class Store:
                 return None
         return dest if dest.exists() else None
 
-    def set(self, key: str, value: bool) -> None:
+    def set(self, key: str, value: bool, anyway: bool = False) -> None:
+        """anyway: write an INI file also when Qt's lock stays taken (see qt_lock)."""
         if self.kind == "ini":
-            self._change(key, "true" if value else "false")
+            self._change(key, "true" if value else "false", anyway)
             return
         r = run(["defaults", "write", self.domain, key, "-bool", "true" if value else "false"])
         if r is None or r.returncode != 0:
             raise OSError(f"defaults write failed: {r.stderr if r else 'not found'}")
 
-    def remove(self, key: str) -> None:
+    def remove(self, key: str, anyway: bool = False) -> None:
         if self.kind == "ini":
             if self.exists():
-                self._change(key, None)
+                self._change(key, None, anyway)
             return
         r = run(["defaults", "delete", self.domain, key])
         if r is None or r.returncode < 0:  # not run, or stopped by a signal (an absent key is exit code 1)
             raise OSError(f"defaults delete failed: {r.stderr if r else 'not found'}")
 
-    def _change(self, key: str, value: str | None) -> None:
+    def _change(self, key: str, value: str | None, anyway: bool = False) -> None:
         """Set (value) or take out (None) a key in the INI file under Qt's lock, then read the file again: when
         it doesn't say what was meant, put back what was there and stop."""
         Path(os.path.abspath(self.path)).parent.mkdir(parents=True, exist_ok=True)
-        with qt_lock(self.path):
+        with qt_lock(self.path, anyway):
             existed = self.exists()
             text = _read(self.path) if existed else ""
             new = ini_remove(text, key) if value is None else ini_set(text, key, value)

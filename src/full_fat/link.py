@@ -78,7 +78,7 @@ def users_own(rec: dict | None) -> bool:
 
 def switch_on(store: jasp.Store) -> bool:
     refresh(store, remember(store))
-    if not store.enabled():
+    if not jasp.qt_bool(store.get(jasp.KEY_ENABLED)):  # also a value Full Fat can't decode: write a plain "true"
         store.set(jasp.KEY_ENABLED, True)
     return store.enabled()
 
@@ -97,7 +97,8 @@ def switch_off(store: jasp.Store, recheck: bool = True) -> bool:
 
 
 def restore(rec: dict) -> None:
-    """Put one recorded store back as it was before Full Fat (unless it was on, which stays)."""
+    """Put one recorded store back as it was before Full Fat (unless it was on, which stays). An INI file is
+    written also when Qt's lock on it stays taken past the wait: off must not wait for good."""
     if users_own(rec):
         return
     store = jasp.Store.from_json(rec["store"])
@@ -109,9 +110,9 @@ def restore(rec: dict) -> None:
     always = store.kind == "defaults"
     if prev is None:
         if always or store.get(jasp.KEY_ENABLED) is not None:
-            store.remove(jasp.KEY_ENABLED)
+            store.remove(jasp.KEY_ENABLED, anyway=True)
     elif always or store.enabled():
-        store.set(jasp.KEY_ENABLED, False)
+        store.set(jasp.KEY_ENABLED, False, anyway=True)
 
 
 def left_on(store: jasp.Store) -> bool:
@@ -176,9 +177,8 @@ class LaunchLock:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
-            if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
-                return False
-            raise
+            # a drive without file locks (ENOLCK, EOPNOTSUPP ...): carry on without the lock, as jasp._flock does
+            return e.errno not in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES)
         return True
 
     def release(self) -> None:

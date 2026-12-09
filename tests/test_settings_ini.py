@@ -171,6 +171,16 @@ QT_READS = [
     ("[General]\n;rpcServerEnabled=true\n#rpcServerEnabled=true\n", None, False),
     ('[General]\nx="a\n[AI]\nrpcServerEnabled=true\n"\n', None, False),     # inside x's quoted value
     ("[]\nrpcServerEnabled=true\n", None, False),
+    # a byte order mark (U+FEFF) at the start of a key, section name or value is dropped, nowhere else
+    ("[General]\n\ufeffrpcServerEnabled=true\n", "true", True),
+    ("[General]\n \ufeffrpcServerEnabled=true\n", "true", True),
+    ("[General]\nrpcServerEnabled=\ufefffalse\n", "false", False),
+    ('[General]\nrpcServerEnabled="\ufeff0"\n', "0", False),
+    ("[General]\n\ufeff rpcServerEnabled=true\n", None, False),   # the key is " rpcServerEnabled"
+    ("[General]\nrpc\ufeffServerEnabled=true\n", None, False),
+    ("[General]\n%72\ufeffpcServerEnabled=true\n", None, False),
+    ("[\ufeffGeneral]\nrpcServerEnabled=true\n", None, False),    # the section "General/"
+    ("\ufeff\ufeff[General]\nrpcServerEnabled=true\n", "true", True),  # no header: a key above any section
 ]
 
 
@@ -258,3 +268,26 @@ def test_on_in_any_form_qt_reads_is_the_users_own(tmp_path):
         store = Store("ini", "JASP", path=conf)
         assert link.users_own(link.remember(store)), value
         assert link.switch_off(store) is False and store.enabled()
+
+
+def test_qt_binary_form_counts_as_on(tmp_path):
+    """@Variant(...) and @DateTime(...) are Qt's binary form, which Full Fat doesn't decode: on, so it is
+    switched off after a launch, and never the user's own."""
+    from full_fat import jasp, link
+    for value in ("@Variant(\\0\\0\\0\\x1\\0\\x1)", "@DateTime(x)"):
+        text = f"[General]\nrpcServerEnabled={value}\n"
+        assert jasp.ini_enabled(text, KEY) and ini_get(text, KEY) == ""
+        conf = tmp_path / f"{len(value)}.conf"
+        conf.write_text(text)
+        store = Store("ini", "JASP", path=conf)
+        assert store.enabled() and not link.users_own(link.remember(store))
+        assert link.switch_on(store) and jasp.ini_get(conf.read_text(), KEY) == "true"
+        link.switch_off(store)
+        assert jasp.ini_get(conf.read_text(), KEY) == "false" and not store.enabled()
+    assert not jasp.ini_enabled("[General]\nrpcServerEnabled=@Rect(1 2 3 4)\n", KEY)
+
+
+def test_taking_out_the_first_line_never_makes_a_byte_order_mark_the_files():
+    text = "rpcServerEnabled=false\n\ufeff rpcServerEnabled=1\n[General]\nrpcServerEnabled=0\n"
+    out = ini_remove(text, KEY)
+    assert ini_get(out, KEY) is None and ini_get(out, " rpcServerEnabled") == "1"

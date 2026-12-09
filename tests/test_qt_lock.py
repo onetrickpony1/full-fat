@@ -109,3 +109,23 @@ def test_switch_off_writes_again_when_it_is_undone(conf, monkeypatch):
     monkeypatch.setattr(link.time, "sleep", jasp_saves_its_old_copy)
     assert link.switch_off(store) is True
     assert waited == [1.0] and conf.read_text() == "[General]\nfoo=1\n" and not store.enabled()
+
+
+def test_a_lock_held_for_good_does_not_leave_the_setting_on(conf, monkeypatch):
+    """switch_off waits for Qt's lock, then writes without it: off must not wait for good. Switching on still
+    stops."""
+    monkeypatch.setattr(jasp, "QT_LOCK_WAIT", 0.3)
+    store = Store("ini", "JASP", path=conf)
+    link.switch_on(store)
+    live_lock(conf)
+    fd = os.open(lock_of(conf), os.O_RDWR)  # held by a program that never lets go
+    try:
+        if os.name != "nt":
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(jasp.SettingsLocked):
+            store.set(KEY, True)
+        assert link.switch_off(store) is True
+        assert conf.read_text() == "[General]\nfoo=1\n" and lock_of(conf).exists()
+    finally:
+        os.close(fd)
