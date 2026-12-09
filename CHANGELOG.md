@@ -66,7 +66,9 @@
   within a few seconds, it opened a second JASP. `full-fat setup` during a launch did the same. Only one launch
   at a time now switches the setting and opens JASP: another one waits for JASP to answer (and takes over only
   if the first one ends without JASP), and setup leaves the setting alone. A JASP that is open with the setting
-  on is waited for as long as a JASP start, not 30 seconds.
+  on is waited for as long as a JASP start, not 30 seconds. `full-fat uninstall` during a launch now stops
+  and says so instead of putting the setting back under it. Two Full Fats saving their records at once could
+  fail or lose one's change; each save now waits for the other.
 - **Upgrading from the old setup script no longer keeps JASP's connection on.** The old `setup.sh` switched
   the setting on for good and kept no record, so setup took it for yours, said "it stays on", and every launch
   left it on. When there is no record, the setting is on and the chat folder (or the script's own
@@ -80,13 +82,16 @@
   JASP that landed between Full Fat's read and write put the old value back, and when that was the switch-off,
   the connection stayed on without a word. Full Fat now takes the same lock (and waits while JASP holds it,
   treating a lock older than 30 seconds, or of a program that has ended, as left over), and reads the setting
-  again a second after switching it off and switches it off again if something undid it.
+  again a second after switching it off and switches it off again if something undid it. When the lock stays
+  taken past 40 seconds, switching on stops, and switching off writes anyway.
 - **JASP's settings are read the way JASP reads them, also when edited by hand.** A `rpcServerEnabled=false`
   line above `[General]` made Full Fat add a second line that JASP read as on, while Full Fat still read off, so
   the connection stayed on after every launch. A key listed twice, `[General] ;note`, a `; comment` after the
-  value, or a value such as `yes` were read differently from JASP too, so a launch could fail or your own "on"
-  was switched off. Full Fat now reads the file the way Qt does, changes or removes every line JASP would read
-  for the setting, and reads the file again after writing: when it doesn't say what was meant, Full Fat puts
+  value, a value such as `yes`, or a byte order mark (U+FEFF) before a key or value were read differently from
+  JASP too, so a launch could fail or your own "on"
+  was switched off. Full Fat now reads the file the way Qt does (a value in Qt's binary form, which Full Fat
+  doesn't decode, counts as on, so it is switched off), changes or removes every line JASP would read for the
+  setting, and reads the file again after writing: when it doesn't say what was meant, Full Fat puts
   back what was there and says so.
 - **Uninstall no longer forgets a chat folder you keep, or one from before.** Answering No to deleting the
   chat folder's files still deleted Full Fat's record of it, so a second uninstall (and launch and doctor) looked

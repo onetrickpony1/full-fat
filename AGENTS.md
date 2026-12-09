@@ -29,22 +29,27 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   ends) is held from switch-on to switch-off. A second launch (the icon clicked twice) only pings until JASP
   answers, and takes over only when the first one ends. It never switches the setting, opens JASP or switches it
   off in its `finally` or console handler while another holds the lock. Setup (`prepare_link`) leaves the setting
-  alone and records nothing then. Only the key `rpcServerEnabled` is ever changed. An INI file is changed under
-  Qt's own lock (`jasp.qt_lock`: `<file>.lock` next to the path as given, made with `O_EXCL` in QLockFile's format:
-  pid, program name and host name, with empty host and boot ids; Full Fat waits while it exists, up to
-  `QT_LOCK_WAIT`, and treats it as stale like QLockFile: older than 30 s, or from this computer with its program
-  gone. On Linux and macOS it also holds `flock` and removes a stale lock only when nobody holds that), because
-  QSettings rereads and merges under that lock. `link.switch_off` reads an INI store again `RECHECK_AFTER` (1 s)
-  later and switches it off again if it was undone (not in the Windows console handler, which has 5 s). Checked on
-  Linux against Qt 6.12's QSettings and QLockFile. The Windows lock code (`CreateFile` share modes,
-  `GetModuleFileNameW`, `OpenProcess`, `msvcrt.locking`) is not tried on Windows. Changing it while JASP runs is
-  safe: JASP reads it once at start-up and writes back only keys it changed itself (see the
-  end of `jasp.py`'s docstring for the source lines). On macOS go through `defaults` (cfprefsd caches plists).
-  Never describe what an open connection could be used for in any public file, commit or log; the README and
+  alone and records nothing then, and uninstall stops (exit 1) without changing anything. On a drive without file
+  locks (`flock` fails with ENOLCK and the like) a launch carries on without the lock. Only the key
+  `rpcServerEnabled` is ever changed. An INI file is changed under Qt's own lock (`jasp.qt_lock`: `<file>.lock`
+  next to the path as given, made with `O_EXCL` in QLockFile's format: pid, program name and host name, with empty
+  host and boot ids; Full Fat waits while it exists, up to `QT_LOCK_WAIT` (40 s), after which a switch-on stops and
+  a switch-off (`link.restore`) writes anyway, and treats it as stale like QLockFile: older than 30 s, or from this
+  computer with its program gone. On Linux and macOS it also holds `flock` and removes a stale lock only when
+  nobody holds that), because QSettings rereads and merges under that lock. `link.switch_off` reads an INI store
+  again `RECHECK_AFTER` (1 s) later and switches it off again if it was undone (not in the Windows console handler,
+  which has 5 s). Checked on Linux against Qt 6.12's QSettings and QLockFile. The Windows lock code (`CreateFile`
+  share modes, `GetModuleFileNameW`, `OpenProcess`, `msvcrt.locking`) is not tried on Windows. Changing it while
+  JASP runs is safe: JASP reads it once at start-up and writes back only keys it changed itself (see the end of
+  `jasp.py`'s docstring for the source lines). On macOS go through `defaults` (cfprefsd caches plists). Never
+  describe what an open connection could be used for in any public file, commit or log; the README and
   LEGAL say only that other programs on the computer can reach JASP while it is on.
 - **Full Fat never handles logins or tokens.** Sign-in is the apps' own (`claude auth login`, `codex login`);
   Full Fat reads their exit codes (`claude auth status`, `codex login status`), and from Claude's status only
   the kind of sign-in (`authMethod`, `apiProvider`), never names, emails or tokens.
+- **Full Fat's own records** (`state.save`): every save takes `state.json.lock` (the system's file lock, up to
+  10 s, carrying on without it on a drive without locks) around its read-modify-write and writes through a temp
+  file of its own, so a launch and a setup at once keep both changes.
 - **Never wipe user files.** A rerun merges `.mcp.json` and `.claude/settings.json`, and keeps an edited text file
   as `<name>.old-<date>` (a free name: `-2`, `-3` within one second). Setup never writes through a link: a linked
   file or folder on the way to a file it writes is renamed to such a name (`workspace._no_links`), so a
@@ -100,7 +105,10 @@ Project-specific rules. General repo rules are in the owner's conventions file.
   trust block is refused when keys follow it in its table. JASP's INI is read the way Qt's QSettings reads it
   (`jasp._ini_parse`, a port of qsettings.cpp's readIniLine/readIniFile/readIniSection): keys above any section
   are General, the last of a repeated key wins, `;` outside quotes starts a comment, keys ignore case on Windows
-  only, and on/off is `QVariant::toBool` (`jasp.qt_bool`: off only for empty, `0` or `false`; a list is off).
+  only, a U+FEFF at the start of a key, section name or value is dropped (QString::fromUtf8), and on/off is
+  `QVariant::toBool` (`jasp.qt_bool`: off only for empty, `0` or `false`, and a list is off). A value in Qt's
+  binary form (`@Variant(...)`, `@DateTime(...)`), which Full Fat doesn't decode, counts as on
+  (`jasp.ini_enabled`), so it is switched off after a launch and is never the user's own.
   A change rewrites the last line Qt reads for the key and takes out the others, and is refused
   (`jasp.SettingsNotUnderstood`) unless the new text reads back with the key as meant and every other key as
   before. After writing, the file is read again and put back when it doesn't. Checked against Qt 6.12 on random
