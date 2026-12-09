@@ -710,12 +710,15 @@ def connect(j: jasp.Jasp, host: str, port: int, ui: UI, is_running=None, ping=No
 
 
 def _owns(launch: link.LaunchLock) -> bool:
-    """This launch holds the launch lock, or can take it now. A lock that can't be made at all doesn't stop a
-    switch-off."""
-    try:
-        return launch.acquire()
-    except OSError:
-        return True
+    """This launch holds the launch lock, or can take it now. A lock that can't be made at all (tried a few times
+    over a moment) doesn't stop a switch-off."""
+    for attempt in range(3):
+        try:
+            return launch.acquire()
+        except OSError:
+            if attempt < 2:
+                time.sleep(0.1)
+    return True
 
 
 # Windows' console handler runs on a thread of its own: it and the main thread change the setting one at a time.
@@ -1369,6 +1372,21 @@ def cmd_uninstall(a, ui: UI) -> int:
            "setting back as it was.")
     if not ui.yes_no("Go ahead?", True, on_eof=False):
         return 1
+    # A launch switches JASP's setting on and keeps records while it opens JASP: don't change those under it
+    with link.LaunchLock() as launch:
+        try:
+            mine = launch.acquire()
+        except OSError as e:
+            _records_problem(ui, e)
+            return 1
+        if not mine:
+            ui.problem("Full Fat is opening JASP in another window right now, so nothing was removed.")
+            ui.say("  Wait until JASP has started (or close that window), then run the uninstall again.")
+            return 1
+        return _uninstall(a, ui, st, folder)
+
+
+def _uninstall(a, ui: UI, st: dict, folder: Path) -> int:
     for x in st.get("launchers", []):
         remove_launcher(x, ui)
     kept = [] if remove_chat_folder(folder, ui) else [str(folder)]

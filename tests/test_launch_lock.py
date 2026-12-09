@@ -140,3 +140,45 @@ def test_jasp_open_with_the_setting_on_waits_as_long_as_a_start(conf, monkeypatc
     cli.connect(the_jasp(conf), "h", 1, UI(yes=True), is_running=lambda: True, ping=lambda h, p: False,
                 start_wait=300)
     assert waits[0] == 300
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="flock, and /proc to tell the lock's file")
+def test_a_drive_without_file_locks_does_not_stop_a_launch(conf, monkeypatch):
+    """flock failing with ENOLCK (some network drives): carry on without the lock, not "free disk space"."""
+    import errno
+    import fcntl
+    real = fcntl.flock
+
+    def no_locks(fd, op):
+        if os.readlink(f"/proc/self/fd/{fd}").endswith("launch.lock"):
+            raise OSError(errno.ENOLCK, "No locks available")
+        return real(fd, op)
+    monkeypatch.setattr(fcntl, "flock", no_locks)
+    up = {"jasp": False, "server": False}
+
+    def open_jasp(j):
+        up["jasp"], up["server"] = True, jasp.Store("ini", "", path=conf).enabled()
+        return True
+    monkeypatch.setattr(jasp, "open_jasp", open_jasp)
+    assert cli.connect(the_jasp(conf), "h", 1, UI(yes=True), is_running=lambda: up["jasp"],
+                       ping=lambda h, p: up["server"])
+    assert up["server"] and conf.read_text() == REAL
+
+
+def test_a_lock_that_cant_be_made_for_a_moment_is_tried_again(monkeypatch):
+    tries = []
+
+    def flaky(self):
+        tries.append(1)
+        if len(tries) < 3:
+            raise OSError("busy for a moment")
+        return False  # then: another launch holds it
+    monkeypatch.setattr(link.LaunchLock, "acquire", flaky)
+    assert cli._owns(link.LaunchLock()) is False and len(tries) == 3
+    tries.clear()
+
+    def broken(self):
+        tries.append(1)
+        raise OSError("can't be made")
+    monkeypatch.setattr(link.LaunchLock, "acquire", broken)
+    assert cli._owns(link.LaunchLock()) is True and len(tries) == 3  # can't be made at all: switch off anyway

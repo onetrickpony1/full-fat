@@ -708,6 +708,25 @@ def test_uninstall_restores_and_removes_only_full_fats_files(env):
     assert not state.state_file().exists()
 
 
+def test_uninstall_waits_for_a_launch_that_is_opening_jasp(env, capsys):
+    """A launch holds the setting on and keeps records while it opens JASP: uninstall stops instead of racing."""
+    tmp_path, conf = env
+    cli.main(setup_args(tmp_path, conf))
+    conf.write_text(REAL + "rpcServerEnabled=true\n")  # the launch switched it on
+    other = link.LaunchLock()
+    assert other.acquire()
+    try:
+        capsys.readouterr()
+        assert cli.main(["uninstall", "--yes"]) == 1
+        assert "opening JASP in another window" in capsys.readouterr().out
+        assert (tmp_path / "ws" / "AGENTS.md").is_file() and state.state_file().exists()
+        assert conf.read_text() == REAL + "rpcServerEnabled=true\n"
+    finally:
+        other.release()
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert conf.read_text() == REAL and not (tmp_path / "ws").exists()
+
+
 def test_uninstall_removes_an_untouched_folder(env):
     tmp_path, conf = env
     cli.main(setup_args(tmp_path, conf))
