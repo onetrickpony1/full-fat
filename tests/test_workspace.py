@@ -175,6 +175,15 @@ def test_old_setup_sh_workspace_is_updated_without_backups(tmp_path, p):
     assert allow.count("mcp__jasp__jasp_ping") == 1 and allow.count("Read(~/.local/share/JASP/JASP/temp/**)") == 1
 
 
+@pytest.mark.parametrize("rel,text", [("AGENTS.md", "# JASP workspace\r\n\r\nold\r\n"), (
+    ".codex/config.toml", "# Full Fat: Codex settings for this folder (used once you trust the folder).\r\n")])
+def test_an_old_setup_sh_file_with_windows_line_endings_still_counts(tmp_path, rel, text):
+    # what Python's write_text writes on Windows, or Git with autocrlf
+    (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / rel).write_bytes(text.encode())
+    assert workspace.made_by_setup_sh(tmp_path)
+
+
 def test_files_full_fat_writes_now_never_look_like_the_old_setups(tmp_path, p):
     # a folder uninstall kept has no manifest: Full Fat's own text in it must not make it an old setup.sh folder
     build(tmp_path, p)

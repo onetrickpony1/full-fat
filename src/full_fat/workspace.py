@@ -828,7 +828,7 @@ def made_by_setup_sh(folder: Path) -> bool:
     """A file in the folder starts as the old setup.sh wrote it (MARKERS)."""
     for rel, mark in MARKERS.items():
         try:
-            with open(Path(folder) / rel, encoding="utf-8", errors="replace", newline="") as f:
+            with open(Path(folder) / rel, encoding="utf-8", errors="replace") as f:  # \r\n reads as \n
                 if f.read(len(mark)) == mark:
                     return True
         except OSError:
