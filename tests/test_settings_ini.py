@@ -212,6 +212,7 @@ def test_set_and_remove_change_every_line_qt_reads():
 def test_keys_ignore_case_on_windows_only(monkeypatch):
     from full_fat import jasp
     text = "[General]\nRPCSERVERENABLED=true\n"
+    monkeypatch.setattr(jasp, "FOLD_CASE", False)  # as on Linux and macOS
     assert ini_get(text, KEY) is None
     monkeypatch.setattr(jasp, "FOLD_CASE", True)
     assert ini_get(text, KEY) == "true"

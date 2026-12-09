@@ -23,8 +23,9 @@ def lock_of(conf):
 
 
 def live_lock(conf, host=None, pid=None):
-    """A lock in QLockFile's format, as a running JASP holds it while it saves."""
-    lock_of(conf).write_text(f"{pid or os.getpid()}\n{jasp._process_name()}\n{host or jasp._host_name()}\n\n\n")
+    """A lock in QLockFile's format, as a running JASP holds it while it saves (\n line ends, also on Windows)."""
+    text = f"{pid or os.getpid()}\n{jasp._process_name()}\n{host or jasp._host_name()}\n\n\n"
+    lock_of(conf).write_bytes(text.encode("utf-8"))
 
 
 def test_the_lock_is_in_qlockfile_form_and_goes_afterwards(conf, monkeypatch):
