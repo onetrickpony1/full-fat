@@ -245,9 +245,12 @@ window it ran in.
   JASP stays connected until you close it, and JASP opened in the usual way has no connection. Full Fat also
   switches the setting off when you press Ctrl+C or close the Terminal window while it waits for JASP (on
   Windows, closing the window has not been tried on a real PC, and logging out or shutting down then is not
-  covered). If you had
-  ticked the box yourself before Full Fat, it stays on. A backup of JASP's settings is kept in Full Fat's
-  own folder, and `full-fat uninstall` puts the old value back.
+  covered). If you had ticked the box yourself before Full Fat, it stays on. A backup of JASP's settings is
+  kept in Full Fat's own folder, and `full-fat uninstall` puts the old value back.
+- **A JASP that is already open.** Full Fat can't connect to a JASP you opened yourself: JASP only starts its
+  connection when it starts, and ticking the box in JASP's preferences takes effect at the next start. So
+  Full Fat asks you to save your work and close JASP, then opens it again with the connection. Open your file
+  again from JASP's recent files. A JASP that Full Fat opened earlier is used as it is.
 - **The chat folder.** Setup uses `~/Full Fat`, or the folder you give with `--dir` (remembered). It refuses your
   home folder, the folders above it and the folders that hold Claude Code's or Codex's own settings, because the
   chat folder's settings would then apply to all your work. A folder that already has other files in it is
