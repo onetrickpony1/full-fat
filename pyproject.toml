@@ -1,6 +1,6 @@
 [project]
 name = "full-fat"
-version = "0.1.0"
+version = "0.2.0"
 description = "Chat with Claude or ChatGPT about your JASP analyses through JASP's own MCP server, using the Claude or ChatGPT subscription you already have"
 readme = "README.md"
 license = "GPL-3.0-or-later"

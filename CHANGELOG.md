@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-09
 
 ### Features
 - **`--jasp-version auto` goes back to the JASP version Full Fat finds.** A version you typed with
