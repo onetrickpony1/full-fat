@@ -40,7 +40,20 @@ def load() -> dict:
         return {}
 
 
+class RecordsError(OSError):
+    """Full Fat could not save its own records, so the message can say where (a full disk has no file name)."""
+
+
 def save(data: dict) -> None:
+    try:
+        _save(data)
+    except RecordsError:
+        raise
+    except OSError as e:
+        raise RecordsError(e.errno, e.strerror or str(e), e.filename) from e
+
+
+def _save(data: dict) -> None:
     p = state_file()
     p.parent.mkdir(parents=True, exist_ok=True)
     with _locked(p.with_name(p.name + ".lock")):  # two Full Fats at once (a launch and a setup) keep both changes

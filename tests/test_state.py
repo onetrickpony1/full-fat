@@ -22,3 +22,15 @@ def test_two_saves_at_once_keep_both_changes():
         t.join()
     assert not errors and state.load() == {"k0": 199, "k1": 199, "k2": 199}
     assert not list(state.config_dir().glob("*.tmp"))
+
+
+def test_a_failed_save_says_it_is_full_fats_own_records(monkeypatch):
+    def full(*a, **kw):  # a full disk: the error has no file name
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(state.tempfile, "mkstemp", full)
+    try:
+        state.save({"x": 1})
+    except state.RecordsError as e:
+        assert e.errno == 28 and e.strerror == "No space left on device"
+    else:
+        raise AssertionError("saved on a full disk")

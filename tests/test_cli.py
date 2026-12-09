@@ -1899,3 +1899,92 @@ def test_a_chatgpt_terminal_choice_is_kept(env, monkeypatch):
     monkeypatch.setenv("FULL_FAT_CHATGPT_APP", "yes")
     assert cli.main(app_setup_args(tmp_path, conf)) == 0
     assert state.load()["chatgpt_in"] == "terminal"
+
+
+class MacDefaults:
+    """A stand-in for macOS's `defaults` tool that switches the setting on but refuses to switch it off."""
+
+    def __init__(self):
+        self.on = False
+
+    def run(self, cmd, timeout=20):
+        if cmd[1] == "read":
+            return subprocess.CompletedProcess(cmd, 0, "1\n" if self.on else "0\n", "")
+        if cmd[1] == "write" and cmd[-1] == "true":
+            self.on = True
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[1] == "export":
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        return subprocess.CompletedProcess(cmd, 1, "", "2026-12-08 21:00:00.000 defaults[4242:99] Could not write "
+                                           "domain /Users/x/Library/Preferences/org.jasp-stats.JASP; exiting")
+
+
+def test_a_refused_switch_off_on_a_mac_does_not_show_defaults_output(env, monkeypatch, capsys):
+    mac = MacDefaults()
+    monkeypatch.setattr(jasp, "run", mac.run)
+    monkeypatch.setattr(jasp, "open_jasp", lambda _j: True)
+    j = jasp.Jasp(found=True, flavour="mac", stores=[jasp.Store("defaults", "JASP", domain=jasp.MAC_DOMAIN)])
+    assert cli.connect(j, "h", 1, UI(yes=True), is_running=lambda: False, ping=lambda h, p: mac.on)
+    out = capsys.readouterr().out.replace("\n  ", " ").replace("\n", " ")
+    assert "could not switch JASP's connection off again, because macOS did not accept the change" in out
+    assert "full-fat setup" in out and "Could not write domain" not in out and "defaults" not in out
+
+
+def test_a_failed_switch_off_does_not_show_the_temp_file(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    w = World(conf)
+    real = jasp._atomic_write
+
+    def locked(path, text):  # JASP's settings file was made read-only after the switch-on
+        if "rpcServerEnabled" not in text:
+            raise PermissionError(13, "Permission denied", f"{path}.4242-99{jasp.TMP_SUFFIX}")
+        real(path, text)
+    monkeypatch.setattr(jasp, "_atomic_write", locked)
+    monkeypatch.setattr(jasp, "open_jasp", w.open)
+    assert cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=w.running, ping=w.ping)
+    out = capsys.readouterr().out.replace("\n  ", " ").replace("\n", " ")
+    assert "could not switch JASP's connection off again, because it could not change JASP's settings" in out
+    assert "Permission denied" in out and "full-fat setup" in out
+    assert "full-fat-tmp" not in out and "4242" not in out and "Errno" not in out
+
+
+def test_a_failed_switch_off_in_full_fats_own_folder_says_so(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    w = World(conf)
+    monkeypatch.setattr(jasp, "open_jasp", w.open)
+
+    def full(store, recheck=True):  # as link.remember does when the disk is full
+        raise state.RecordsError(28, "No space left on device", None)
+    monkeypatch.setattr(link, "switch_off", full)
+    assert cli.connect(jasp.detect(str(conf), "0.98.1"), "h", 1, UI(yes=True), is_running=w.running, ping=w.ping)
+    out = capsys.readouterr().out.replace("\n  ", " ").replace("\n", " ")
+    assert "could not switch JASP's connection off again, because it could not save its own records" in out
+    assert "No space left" in out and "Errno" not in out
+
+
+def test_setup_that_cannot_switch_the_setting_off_says_it_plainly(env, monkeypatch, capsys):
+    tmp_path, conf = env
+
+    def locked(store, recheck=True):
+        raise PermissionError(13, "Permission denied", f"{conf}.4242-99{jasp.TMP_SUFFIX}")
+    monkeypatch.setattr(link, "switch_off", locked)
+    cli.main(setup_args(tmp_path, conf))
+    out = capsys.readouterr().out.replace("\n  ", " ").replace("\n", " ")
+    assert "could not get JASP ready for chats, because it could not change JASP's settings" in out
+    assert "Permission denied" in out and "full-fat-tmp" not in out and "Errno" not in out
+
+
+def test_uninstall_that_cannot_put_the_setting_back_says_it_plainly(env, monkeypatch, capsys):
+    tmp_path, conf = env
+    assert cli.main(setup_args(tmp_path, conf)) == 0
+    conf.write_text(REAL + "rpcServerEnabled=true\n")  # left on by a launch that was cut short
+
+    def locked(path, text):
+        raise PermissionError(13, "Permission denied", f"{path}.4242-99{jasp.TMP_SUFFIX}")
+    monkeypatch.setattr(jasp, "_atomic_write", locked)
+    capsys.readouterr()
+    assert cli.main(["uninstall", "--yes"]) == 1
+    out = capsys.readouterr().out.replace("\n  ", " ").replace("\n", " ")
+    assert "could not put JASP's setting back, because it could not change JASP's settings" in out
+    assert "Permission denied" in out and "uninstall again" in out
+    assert "full-fat-tmp" not in out and "Errno" not in out

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -130,7 +131,7 @@ def _prepare_link(store: jasp.Store, ui: UI, folders: list[Path]) -> bool:
         was_on = store.enabled()
         link.switch_off(store)
     except OSError as e:
-        ui.problem(f"Full Fat could not read or change JASP's settings ({e}).")
+        _setting_problem(ui, store, e, "get JASP ready for chats", "then run full-fat setup again.")
         return False
     if old_script:
         ui.ok("Switched JASP's connection for chats off. Full Fat's old setup script had switched it on for "
@@ -703,8 +704,8 @@ def connect(j: jasp.Jasp, host: str, port: int, ui: UI, is_running=None, ping=No
                                 link.switch_off(store)
                             except OSError as e:
                                 if link.record(store) is not None:  # else Full Fat never got as far as changing it
-                                    ui.problem(f"Full Fat could not switch JASP's connection off again ({e}). "
-                                               "Run full-fat setup to try again.")
+                                    _setting_problem(ui, store, e, "switch JASP's connection off again",
+                                                     "then run full-fat setup to switch it off.")
                 finally:
                     launch.release()
 
@@ -841,12 +842,42 @@ def console_close_guard(store: jasp.Store | None, console=None, owns=lambda: Tru
 
 
 def _reason(e: OSError) -> str:
-    return e.strerror or str(e)
+    """The plain reason, without the name of Full Fat's temporary file."""
+    return re.sub(r"(\.\d+-\d+)?" + re.escape(jasp.TMP_SUFFIX), "", e.strerror or str(e))
 
 
 def _records_problem(ui: UI, e: OSError) -> None:
     ui.problem(f"Full Fat could not save its own records in {keep(state.config_dir())}: {_reason(e)}.")
     ui.say("  Check that there is free disk space and that you can change that folder, then try again.")
+
+
+def _in_own_folder(e: OSError) -> bool:
+    """The error is about Full Fat's own folder (its records or its backup of JASP's settings)."""
+    if isinstance(e, state.RecordsError):
+        return True
+    if not e.filename:
+        return False
+    try:
+        return Path(os.path.normcase(os.path.abspath(e.filename))).is_relative_to(
+            os.path.normcase(os.path.abspath(state.config_dir())))
+    except (TypeError, ValueError):
+        return False
+
+
+def _setting_problem(ui: UI, store: jasp.Store, e: OSError, what: str, then: str) -> None:
+    """What failed (what: "switch JASP's connection on"), where (JASP's settings or Full Fat's own folder) and what
+    to do (then: "then try again."), never the raw error text: the `defaults` tool's output or a temp file name."""
+    if _in_own_folder(e):
+        ui.problem(f"Full Fat could not {what}, because it could not save its own records in "
+                   f"{keep(state.config_dir())}: {_reason(e)}.")
+        ui.say(f"  Check that there is free disk space and that you can change that folder, {then}")
+        return
+    if store.kind == "defaults":
+        ui.problem(f"Full Fat could not {what}, because macOS did not accept the change to JASP's settings.")
+    else:
+        ui.problem(f"Full Fat could not {what}, because it could not change JASP's settings in "
+                   f"{keep(store.path)}: {_reason(e)}.")
+    ui.say(f"  Check that you can change JASP's settings (or ask whoever manages this computer), {then}")
 
 
 def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait, launch: link.LaunchLock) -> bool:
@@ -899,14 +930,7 @@ def _connect(j, store, host, port, ui: UI, is_running, ping, start_wait, launch:
                 return False
             on = link.switch_on(store)
     except OSError as e:
-        if store.kind == "defaults":
-            ui.problem("Full Fat could not switch JASP's connection on, because macOS did not accept the change "
-                       "to JASP's settings.")
-        else:
-            ui.problem(f"Full Fat could not switch JASP's connection on, because it could not change JASP's "
-                       f"settings in {keep(store.path)}: {_reason(e)}.")
-        ui.say("  Check that you can change JASP's settings (or ask whoever manages this computer), then try "
-               "again.")
+        _setting_problem(ui, store, e, "switch JASP's connection on", "then try again.")
         return False
     if not on:
         ui.problem("Full Fat changed the setting, but JASP's settings still say it is off.")
@@ -1403,7 +1427,8 @@ def _uninstall(a, ui: UI, st: dict, folder: Path) -> int:
         try:
             link.restore(c)
         except OSError as e:
-            ui.problem(f"Could not put JASP's setting back ({e}).")
+            _setting_problem(ui, jasp.Store.from_json(c["store"]), e, "put JASP's setting back",
+                             "then run the uninstall again.")
             return 1
     if changes:
         ui.ok("JASP's connection for chats is back to how it was before Full Fat.")
