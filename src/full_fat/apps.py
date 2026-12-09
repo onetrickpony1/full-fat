@@ -50,11 +50,11 @@ class App:
                 Path("/usr/local/bin") / self.exe]
 
 
-CLAUDE = App("claude", "Claude (Pro or Max)", "Claude Code", "claude", ("auth", "status"),
+CLAUDE = App("claude", "Claude", "Claude Code", "claude", ("auth", "status"),
              ("auth", "login", "--claudeai"),
              "curl -fsSL https://claude.ai/install.sh | bash",
              "irm https://claude.ai/install.ps1 | iex")
-CODEX = App("codex", "ChatGPT (Plus or Pro)", "Codex", "codex", ("login", "status"), ("login",),
+CODEX = App("codex", "ChatGPT", "Codex", "codex", ("login", "status"), ("login",),
             "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
             "irm https://chatgpt.com/codex/install.ps1 | iex")
 APPS = {"claude": CLAUDE, "codex": CODEX}

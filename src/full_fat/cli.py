@@ -151,7 +151,7 @@ def chosen_apps(a, st: dict, ui: UI) -> list[str]:
     if ui.yes:
         return default
     current = 3 if len(default) == 2 else (2 if default == ["codex"] else 1)
-    n = ui.choose("Which do you pay for?", ["Claude (Pro or Max)", "ChatGPT (Plus or Pro)", "Both"], current)
+    n = ui.choose("Which do you pay for?", ["Claude", "ChatGPT", "Both"], current)
     return [["claude"], ["codex"], ["claude", "codex"]][n - 1]
 
 
@@ -662,7 +662,7 @@ BROWSER_REFUSED = ("Claude did not open the chat in the browser (your Claude pla
                    "not allow that), so the chat starts again and stays in this window.")
 BROWSER_UNAVAILABLE = {
     "account": "Your chat stays in this window: opening it in the browser needs Claude Code signed in with a "
-               "Claude Pro or Max account.",
+               "paid Claude subscription.",
     "old": "Your chat stays in this window: this Claude Code is too old to open it in the browser. To get "
            "that, update Claude Code (type claude update in a Terminal window).",
 }

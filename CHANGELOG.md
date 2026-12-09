@@ -12,6 +12,9 @@
   hand" line) when `curl` is missing.
 
 ### Fixes
+
+- **Setup no longer names subscription plans.** It offered "Claude (Pro or Max)" and "ChatGPT (Plus or Pro)",
+  which left out other paid plans. It now says Claude or ChatGPT, and the README asks for a paid subscription.
 - **Setup now notices a Windows junction on Python 3.11 too.** Only Python 3.12 and later can tell a junction
   from a folder with `Path.is_junction`, so on 3.11 setup wrote through a junction named `.claude` or `.codex` in
   the chat folder. It now reads the reparse tag instead. Not tried on Windows.

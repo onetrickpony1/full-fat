@@ -3,7 +3,7 @@
 `claude --remote-control "Full Fat"` starts the usual chat in the Terminal and also lists it as "Full Fat" at
 https://claude.ai/code, where the user can read and type in a browser (checked with Claude Code 2.1.330 on a Max
 plan). Approval questions show in both places. Closing the Terminal ends the chat, and /exit in the Terminal
-archives the browser session. It needs a Pro or Max plan signed in with a Claude account: not an API key, not
+archives the browser session. It needs a paid Claude subscription signed in with a Claude account: not an API key, not
 a custom ANTHROPIC_BASE_URL or a cloud provider. On Team and Enterprise plans an admin must allow it.
 
 How the browser opens: Full Fat starts Claude Code in the same Terminal window and waits for it (the Terminal
@@ -18,7 +18,7 @@ tells the user where to find the chat. Reading Claude Code's printed link instea
 between Claude Code and the Terminal, which breaks the Terminal chat on some systems.
 
 Full Fat waits rather than handing the process over (exec) so that it can tell when Claude Code refuses Remote
-Control (an admin can switch it off for a Team, Enterprise or Education plan; only a Max plan was tried): if
+Control (an admin can switch it off for a subscription a work or school manages): if
 Claude Code ends with an error within a few seconds and nothing opened, Full Fat starts the chat again in the
 Terminal only (cli.run_chat, refused below).
 

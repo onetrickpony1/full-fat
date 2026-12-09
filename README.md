@@ -1,7 +1,7 @@
 # Full Fat <img src="src/full_fat/icons/full-fat-128.png" alt="" width="64" align="right">
 
 Full Fat lets you talk to Claude or ChatGPT about your JASP analyses, using a subscription you already pay
-for (Claude Pro or Max through Claude Code, or ChatGPT Plus or Pro through Codex). The chat inside JASP needs a
+for (Claude through Claude Code, or ChatGPT through Codex). The chat inside JASP needs a
 paid API key or uses small free models. With Full Fat, the full models read your data and results, run
 analyses and write annotations in JASP through JASP's own connection for AI apps. Full Fat is
 a setup tool: it downloads JASP's own AI instructions for the JASP version you have, makes a chat folder plus a
@@ -18,8 +18,8 @@ It uses the subscription you already pay for. It asks a few simple questions on 
 
 == Chat app
 Which do you pay for?
-  1) Claude (Pro or Max)
-  2) ChatGPT (Plus or Pro)
+  1) Claude
+  2) ChatGPT
   3) Both
 Type a number and press Enter [1]: 1
   OK: Claude Code is installed.
@@ -92,8 +92,8 @@ Start a chat now? [Y/n]
 
 ## Install
 
-You need JASP 0.98 or newer ([download](https://jasp-stats.org/download/)) and a Claude Pro or Max, or ChatGPT
-Plus or Pro, subscription.
+You need JASP 0.98 or newer ([download](https://jasp-stats.org/download/)) and a paid Claude or ChatGPT
+subscription.
 
 Running the same line again updates Full Fat and runs the setup again. On Windows, close any open Full Fat
 window first: Windows can't replace a program that is running, and the installer asks you to close it.
@@ -167,9 +167,9 @@ can read and type there instead of in the Terminal window. The Terminal window s
 - If the browser doesn't open by itself, go to https://claude.ai/code and click "Full Fat".
 - When Claude shows you a plot, it gives a link with the plot's name. Click it to see the plot.
 
-This needs a Claude Pro or Max plan, with Claude Code signed in through your Claude account, and a recent
-Claude Code. If that isn't the case, Full Fat says so and the chat stays in the Terminal. On a Team or
-Enterprise plan, an admin may have to allow it. To keep Claude chats in the Terminal, run
+This needs a paid Claude subscription, with Claude Code signed in through your Claude account, and a recent
+Claude Code. If that isn't the case, Full Fat says so and the chat stays in the Terminal. On a subscription
+your work or school manages, an admin may have to allow it. To keep Claude chats in the Terminal, run
 `full-fat setup --open-in terminal` (this also keeps ChatGPT chats in the Terminal), or for one chat
 `full-fat launch --open-in terminal`. `--open-in browser` turns it back on.
 
@@ -285,9 +285,9 @@ window it ran in.
   window, waits for it, and opens the browser at the chat's link once Claude Code has it, which it reads from
   Claude Code's own session record. If that never appears, nothing opens and you find the chat at
   claude.ai/code. If Claude Code stops with an error within a few seconds (an admin can switch Remote Control
-  off for a Team, Enterprise or Education plan), Full Fat says so and starts the chat again in the Terminal
+  off for a subscription a work or school manages), Full Fat says so and starts the chat again in the Terminal
   only. The chat runs on your computer: closing the Terminal window ends it, and `/exit` archives it on
-  claude.ai. Tried on Linux with Claude Code 2.1.330 and a Max plan. On Windows, a Claude Code installed with
+  claude.ai. Tried on Linux with Claude Code 2.1.330. On Windows, a Claude Code installed with
   npm is started directly, without Command Prompt in between (not tried on a real Windows PC yet).
 - **Plots in the browser.** The browser only opens files inside the chat folder, and JASP keeps its plots in
   its own temp folder. So while a Claude chat is open in the browser, the same helper copies every PNG below
